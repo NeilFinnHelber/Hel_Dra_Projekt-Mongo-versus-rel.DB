@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import DataView from './components/DataView.vue'
+import InsertBenchmark from './components/InsertBenchmark.vue'
 import TestControl from './components/TestControl.vue'
 
 // aktiver tab steht im url hash (#data), damit reload/link den tab behält
@@ -19,6 +20,7 @@ watch(tab, (t) => history.replaceState(null, '', t === 'data' ? '#data' : locati
   <!-- v-show statt v-if: laufende tests pollen weiter, wenn man den tab wechselt -->
   <main v-show="tab === 'tests'">
     <TestControl />
+    <InsertBenchmark />
   </main>
   <main v-if="tab === 'data'">
     <DataView />

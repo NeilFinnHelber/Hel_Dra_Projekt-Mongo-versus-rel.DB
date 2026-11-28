@@ -111,7 +111,12 @@ onUnmounted(stopPolling)
 
 <template>
   <section class="card">
-    <h2>Tests starten</h2>
+    <h2>Query-Benchmark: Finds, Updates, Delete, Aggregation</h2>
+    <p class="hint">
+      Bestehender Benchmark (<code>/tests/run</code>, <code>/tests/compare</code>). Er fügt vorher einen eigenen,
+      synthetischen Datensatz ein; die Zeile <code>insertBatch</code> ist deshalb <strong>nicht</strong> die
+      INSERT-Messung aus #8 – die steht unten im Insert-Benchmark.
+    </p>
     <form class="controls" @submit.prevent="start">
       <fieldset>
         <legend>Art</legend>
@@ -160,7 +165,7 @@ onUnmounted(stopPolling)
   </section>
 
   <section class="card">
-    <h2>Laufzeiten</h2>
+    <h2>Laufzeiten (Query-Benchmark)</h2>
     <p v-if="newestFirst.length === 0" class="hint">Noch keine Läufe seit dem Start des Backends.</p>
 
     <article v-for="r in newestFirst" :key="r.id" class="result">

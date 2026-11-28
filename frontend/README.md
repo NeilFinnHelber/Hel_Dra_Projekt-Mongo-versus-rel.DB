@@ -9,6 +9,10 @@ Vue 3 + TypeScript + Vite. Spricht die bestehende Backend-API an (#18):
   Datenbank mit allen Operationen (`/tests/run`), Skalierungen 100 – 100.000, Variante ohne/mit
   Index oder beide (#14). Läufe laufen asynchron im Backend, die Seite aktualisiert sich bis alle
   fertig sind. Laufzeiten pro Operation und Datenbank, schnellster Wert markiert.
+- **Insert-Benchmark (#8)** (Tab „Tests“, unten): `/tests/insert` – kompletter Datensatz in eine leere DB,
+  Aufwärmläufe + Wiederholungen, Statistik (Mittelwert, Median, Min, Max, Std.-Abw.) und CSV-Download.
+  Nur verfügbar, wenn das Backend im Container läuft (dort ist `APP_TESTDATA_ENDPOINT_ENABLED=true`).
+  Die Zeile `insertBatch` im Query-Benchmark ist **nicht** diese Messung.
 - **Daten** (Tab „Daten (MongoDB)“): Dokumente der Collection `customers` als Tabelle,
   komplettes eingebettetes Dokument als JSON.
 - **CRUD**: Insert, Read (Liste / per `_id`), Update, Delete über `/items`, jeweils mit der im

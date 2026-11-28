@@ -40,8 +40,7 @@ dadurch sofort. Stoppen mit `docker stop benchmark_app`.
 **Nach Code-Änderungen** das Image neu bauen:
 `docker compose -f docker-compose.yml -f docker-compose.benchmark.yml build benchmark-app`.
 
-Ein normales `docker compose up` lädt diese Datei nicht: der `app`-Service hat den Endpoint
-weiterhin **aus**, und k6 startet nie automatisch. Beide Benchmark-Services haben zusätzlich das
+Ein normales `docker compose up` lädt diese Datei nicht, k6 startet also nie automatisch. Beide Benchmark-Services haben zusätzlich das
 Profil `benchmark`, laufen also auch bei `up` mit beiden Dateien nicht mit.
 
 Die bestehenden k6-Modi laufen genauso, z. B. `$env:MODE="compare"; $env:SCALES="100,1000,100000"`.
@@ -56,6 +55,13 @@ Nachrichten um ~40 ms – je nach Datenbank unterschiedlich stark (siehe
 > Die Host-Allowlist `app.testdata.allowed-hosts` wird vor dem ersten Löschen geprüft.
 > Nicht gleichzeitig mit `/tests/run`, `/tests/compare` oder `/tests/testdata` starten –
 > die Läufe würden sich gegenseitig die Daten löschen und die Zeiten verfälschen.
+
+## Frontend
+
+Der Insert-Benchmark lässt sich auch im Frontend starten (`frontend/`, Tab „Tests“, Abschnitt
+„Insert-Benchmark (#8)“): Datenbanken, Skalierungen, Wiederholungen und Aufwärmläufe wählen, Fortschritt
+und Statistik ansehen, CSVs herunterladen. Voraussetzung ist das Backend im Container
+(`docker compose up -d`), dort ist der Endpoint an. Gemessen wird genauso wie über k6.
 
 ## Parameter
 
@@ -76,7 +82,8 @@ Defaults: 3 DBs × 3 Skalierungen × (1 + 5) Läufe = 54 Messungen, davon 45 aus
 Laufzeit im Docker-Netzwerk ca. 3–4 Minuten, fast alles davon für 100.000 Kunden.
 
 Endpoints (nur mit `app.testdata.endpoint-enabled=true`, gleicher Schalter wie `/tests/testdata`;
-`benchmark-app` setzt ihn, sonst ist er aus):
+in `docker-compose.yml` ist er für den `app`-Container an, in `application.properties` – also beim Start
+aus der IDE – aus, weil die Zeiten dort durch die Port-Weiterleitung verfälscht wären):
 
 | Endpoint | Inhalt |
 |----------|--------|

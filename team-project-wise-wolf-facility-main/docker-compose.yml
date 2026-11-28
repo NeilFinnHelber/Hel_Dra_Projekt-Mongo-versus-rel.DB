@@ -43,6 +43,9 @@ services:
       APP_SEED_ENABLED: "true"
       APP_SEED_COUNT: "1000"
       APP_SEED_CHUNK_SIZE: "500"
+      # test-endpoints (/tests/insert, /tests/testdata) im container an: leeren die dbs,
+      # messen aber korrekt im docker-netzwerk. aus der IDE gestartet bleiben sie aus.
+      APP_TESTDATA_ENDPOINT_ENABLED: "true"
       APP_MONGODB_URI: mongodb://mongo:27017
       APP_MONGODB_DATABASE: videothek
     depends_on:

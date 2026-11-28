@@ -21,6 +21,40 @@ export interface BenchmarkResult {
   countsMatch: boolean | null
 }
 
+/** body von POST /tests/insert (insert benchmark #8), alles optional -> backend defaults */
+export interface InsertConfig {
+  databases?: Database[]
+  scales?: number[]
+  repetitions?: number
+  warmups?: number
+}
+
+/** statistik pro datenbank + skalierung (ohne warmups) */
+export interface InsertSummary {
+  database: Database
+  scale: number
+  n: number
+  meanMs: number
+  medianMs: number
+  minMs: number
+  maxMs: number
+  stddevMs: number
+  records: number
+  recordsPerSecond: number
+}
+
+/** BenchmarkReport aus GET /tests/insert/{id} */
+export interface InsertReport {
+  id: number
+  status: 'RUNNING' | 'FINISHED' | 'FAILED'
+  error: string | null
+  config: Required<InsertConfig> & { seed: number; chunkSize: number }
+  completedSteps: number
+  totalSteps: number
+  environment: Record<string, string>
+  summaries: InsertSummary[]
+}
+
 /** CustomerDocument aus /items (MongoDB, embedded modell); verschachtelte teile nur grob typisiert */
 export interface CustomerDocument {
   _id: number
@@ -59,6 +93,23 @@ export const api = {
     request<BenchmarkResult[]>('POST', '/tests/compare', { scales, index }),
 
   results: () => request<BenchmarkResult[]>('GET', '/tests/results'),
+
+  /** insert benchmark (#8): leere db, warmups + wiederholungen, statistik */
+  startInsert: (config: InsertConfig) => request<InsertReport>('POST', '/tests/insert', config),
+
+  insertReport: (id: number) => request<InsertReport>('GET', `/tests/insert/${id}`),
+
+  /**
+   * gibt es /tests/insert? (nur wenn das backend mit app.testdata.endpoint-enabled=true läuft,
+   * z. b. im app-container). ungültige config -> 400 vom endpoint, ohne dass etwas passiert;
+   * fehlt der endpoint -> 404
+   */
+  insertAvailable: async () =>
+    (await fetch('/tests/insert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repetitions: 0 }),
+    })).status === 400,
 
   /** erste `limit` dokumente der customers collection */
   items: (limit: number) => request<CustomerDocument[]>('GET', `/items?limit=${limit}`),
