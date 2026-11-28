@@ -19,9 +19,9 @@ import java.util.Locale;
  */
 public final class BenchmarkCsv {
 
-    static final String MEASUREMENT_HEADER =
+    public static final String MEASUREMENT_HEADER =
             "id,database,scale,indexVariant,status,operation,durationMs,repetition,warmup,records";
-    static final String SUMMARY_HEADER =
+    public static final String SUMMARY_HEADER =
             "operation,database,scale,n,meanMs,medianMs,minMs,maxMs,stddevMs,records,recordsPerSecond";
 
     private BenchmarkCsv() {

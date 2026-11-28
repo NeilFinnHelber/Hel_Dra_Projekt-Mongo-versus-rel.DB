@@ -185,4 +185,14 @@ class InsertBenchmarkTest {
     void rotate_shifts_order() {
         assertThat(InsertBenchmark.rotate(List.of("a", "b", "c"), 4)).containsExactly("b", "c", "a");
     }
+
+    @Test
+    void all_lists_reports_newest_first() {
+        RecordingBenchmark b = new RecordingBenchmark();
+        BenchmarkReport first = b.start(config(List.of("rel"), List.of(10), 1, 0));
+        BenchmarkReport second = b.start(config(List.of("rel"), List.of(10), 1, 0));
+
+        assertThat(b.all()).extracting(BenchmarkReport::getId).containsExactly(second.getId(), first.getId());
+        b.shutdown();
+    }
 }

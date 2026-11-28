@@ -1,0 +1,32 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import DataView from './components/DataView.vue'
+import InsertBenchmark from './components/InsertBenchmark.vue'
+import RunHistory from './components/RunHistory.vue'
+import TestControl from './components/TestControl.vue'
+
+// aktiver tab steht im url hash (#data), damit reload/link den tab behält
+const tab = ref<'tests' | 'data'>(location.hash === '#data' ? 'data' : 'tests')
+watch(tab, (t) => history.replaceState(null, '', t === 'data' ? '#data' : location.pathname))
+</script>
+
+<template>
+  <header class="page-header">
+    <div class="brand">
+      <h1>Videothek – PostgreSQL vs. MongoDB</h1>
+    </div>
+    <nav class="tabs">
+      <button type="button" :class="{ active: tab === 'tests' }" @click="tab = 'tests'">Tests</button>
+      <button type="button" :class="{ active: tab === 'data' }" @click="tab = 'data'">Daten</button>
+    </nav>
+  </header>
+  <!-- v-show statt v-if: laufende tests pollen weiter, wenn man den tab wechselt -->
+  <main v-show="tab === 'tests'">
+    <TestControl />
+    <InsertBenchmark />
+    <RunHistory />
+  </main>
+  <main v-if="tab === 'data'">
+    <DataView />
+  </main>
+</template>

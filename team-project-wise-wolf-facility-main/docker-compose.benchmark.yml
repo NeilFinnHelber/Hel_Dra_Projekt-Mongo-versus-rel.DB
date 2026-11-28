@@ -11,7 +11,7 @@
 #
 # - benchmark-app = app-service mit freigeschaltetem Test-Endpoint (leert DBs!),
 #   ohne Seed und ohne veroeffentlichten Port: nur k6 im Docker-Netzwerk erreicht sie.
-#   Der normale app-Service bleibt unveraendert (Endpoint aus).
+#   (Der normale app-Service hat den Endpoint ebenfalls an, er wird fuers Frontend genutzt.)
 # - k6 laeuft im selben Netzwerk -> keine Verzerrung durch die Port-Weiterleitung
 #   von Docker Desktop.
 

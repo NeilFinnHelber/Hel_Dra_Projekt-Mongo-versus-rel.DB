@@ -1,0 +1,221 @@
+// dünner client für die bestehende backend api (#18)
+// pfade sind relativ, der vite dev server leitet /tests und /items ans backend weiter
+
+export type Database = 'rel' | 'mongo' | 'mongo-ref'
+
+/** BenchmarkResult aus GET /tests/results (BenchmarkRunner) */
+export interface BenchmarkResult {
+  id: number
+  type: 'run' | 'compare'
+  database: string
+  scale: number
+  indexVariant: boolean
+  status: 'RUNNING' | 'FINISHED' | 'FAILED'
+  startedAt: string
+  finishedAt: string | null
+  error: string | null
+  insertedCount: number
+  /** operation -> ms, bei compare mit prefix: "rel.findAllMs", "mongo.findAllMs", ... */
+  durationsMs: Record<string, number>
+  variantMatches: Record<string, boolean>
+  countsMatch: boolean | null
+}
+
+/** body von POST /tests/insert (insert benchmark #8), alles optional -> backend defaults */
+export interface InsertConfig {
+  databases?: Database[]
+  scales?: number[]
+  repetitions?: number
+  warmups?: number
+}
+
+/** statistik pro datenbank + skalierung (ohne warmups) */
+export interface InsertSummary {
+  database: Database
+  scale: number
+  n: number
+  meanMs: number
+  medianMs: number
+  minMs: number
+  maxMs: number
+  stddevMs: number
+  records: number
+  recordsPerSecond: number
+}
+
+/** BenchmarkReport aus GET /tests/insert/{id} */
+export interface InsertReport {
+  id: number
+  startedAt: string
+  status: 'RUNNING' | 'FINISHED' | 'FAILED'
+  error: string | null
+  config: Required<InsertConfig> & { seed: number; chunkSize: number }
+  completedSteps: number
+  totalSteps: number
+  environment: Record<string, string>
+  summaries: InsertSummary[]
+}
+
+/** CustomerDocument aus /items (MongoDB, embedded modell); verschachtelte teile nur grob typisiert */
+export interface CustomerDocument {
+  _id: number
+  nickname: string
+  email: string
+  firstName: string
+  lastName: string
+  permission: string
+  address: { street: string; city: string; zipCode: string; country: string } | null
+  billingInformation: unknown[] | null
+  orderPlacements: unknown[] | null
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) {
+    throw new Error(`${method} ${path}: HTTP ${res.status} ${await res.text()}`)
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+export const api = {
+  /** ein db, alle operationen (insert, 4 finds, 2 updates, delete) */
+  startRun: (database: Database, scale: number, index: boolean) =>
+    request<BenchmarkResult>('POST', '/tests/run', { database, scale, index }),
+
+  /**
+   * alle drei dbs mit demselben datensatz, finds + aggregation, ein lauf pro skalierung.
+   * index undefined -> backend führt beide varianten (ohne + mit index) nacheinander aus
+   */
+  startCompare: (scales: number[], index?: boolean) =>
+    request<BenchmarkResult[]>('POST', '/tests/compare', { scales, index }),
+
+  results: () => request<BenchmarkResult[]>('GET', '/tests/results'),
+
+  /** insert benchmark (#8): leere db, warmups + wiederholungen, statistik */
+  startInsert: (config: InsertConfig) => request<InsertReport>('POST', '/tests/insert', config),
+
+  insertReport: (id: number) => request<InsertReport>('GET', `/tests/insert/${id}`),
+
+  /** alle insert-läufe seit dem backend start (neueste zuerst) */
+  insertReports: () => request<InsertReport[]>('GET', '/tests/insert'),
+
+  /**
+   * gibt es /tests/insert? (nur wenn das backend mit app.testdata.endpoint-enabled=true läuft,
+   * z. b. im app-container). ungültige config -> 400 vom endpoint, ohne dass etwas passiert;
+   * fehlt der endpoint -> 404
+   */
+  insertAvailable: async () =>
+    (await fetch('/tests/insert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repetitions: 0 }),
+    })).status === 400,
+
+  /** erste `limit` dokumente der customers collection */
+  items: (limit: number) => request<CustomerDocument[]>('GET', `/items?limit=${limit}`),
+
+  item: (id: number) => request<CustomerDocument>('GET', `/items/${id}`),
+
+  /** insert, ohne _id vergibt das backend die nächste freie id */
+  createItem: (doc: Omit<CustomerDocument, '_id'>) => request<CustomerDocument>('POST', '/items', doc),
+
+  /** ersetzt das komplette dokument (eingebettete teile mitschicken, sonst sind sie weg) */
+  updateItem: (doc: CustomerDocument) => request<CustomerDocument>('PUT', `/items/${doc._id}`, doc),
+
+  deleteItem: (id: number) => request<void>('DELETE', `/items/${id}`),
+}
+
+// ---------- postgresql: kunden über die bestehende rest api ----------
+
+/** kunde aus /api/v1.0.0/customers (postgresql, tabelle customer + anzahl billings/bestellungen) */
+export interface RelCustomer {
+  id: number
+  firstName: string
+  lastName: string
+  email: string
+  nickname: string
+  permission: string | null
+  street: string | null
+  city: string | null
+  zipCode: string | null
+  country: string | null
+  billingCount: number | null
+  orderCount: number | null
+}
+
+/** felder für insert / update */
+export type RelCustomerInput = Omit<RelCustomer, 'id' | 'billingCount' | 'orderCount'>
+
+const CUSTOMERS = '/api/v1.0.0/customers'
+
+/** hateoas links für die anzeige entfernen */
+function withoutLinks(c: RelCustomer & { _links?: unknown }): RelCustomer {
+  const { _links, ...rest } = c
+  void _links
+  return rest
+}
+
+// schreibende aufrufe brauchen einen login (admin/employee). das backend nutzt form-login mit
+// session cookie; die testbenutzer sind in config/SecurityConfig fest hinterlegt.
+let loggedIn = false
+
+async function login() {
+  await fetch('/login', {
+    method: 'POST',
+    body: new URLSearchParams({ username: 'admin', password: 'admin' }),
+    redirect: 'manual',
+  })
+  loggedIn = true
+}
+
+/** wie request(), aber mit login. nicht angemeldet = redirect auf /login -> einmal anmelden und wiederholen */
+async function authed<T>(method: string, path: string, body?: unknown): Promise<T> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!loggedIn) {
+      await login()
+    }
+    const res = await fetch(path, {
+      method,
+      redirect: 'manual',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    if (res.type === 'opaqueredirect') {
+      loggedIn = false
+      continue
+    }
+    if (!res.ok) {
+      throw new Error(`${method} ${path}: HTTP ${res.status} ${await res.text()}`)
+    }
+    return (res.status === 204 ? undefined : await res.json()) as T
+  }
+  throw new Error('Anmeldung am Backend fehlgeschlagen.')
+}
+
+export const relApi = {
+  customers: async (limit: number) => {
+    const page = await request<{ _embedded?: { customerDTOList: RelCustomer[] } }>(
+      'GET',
+      `${CUSTOMERS}?size=${limit}&sort=id`,
+    )
+    return (page._embedded?.customerDTOList ?? []).map(withoutLinks)
+  },
+  customer: async (id: number) => withoutLinks(await request<RelCustomer>('GET', `${CUSTOMERS}/${id}`)),
+  create: async (c: RelCustomerInput) => withoutLinks(await authed<RelCustomer>('POST', CUSTOMERS, c)),
+  /** PATCH ändert nur die kundenzeile, billings und bestellungen bleiben unberührt */
+  update: async (id: number, c: RelCustomerInput) =>
+    withoutLinks(await authed<RelCustomer>('PATCH', `${CUSTOMERS}/${id}`, c)),
+  /** HTTP 409 = kunde hat noch bestellungen (fremdschlüssel) */
+  remove: (id: number) => authed<void>('DELETE', `${CUSTOMERS}/${id}`),
+}
+
+/** führt einen api aufruf aus und misst die dauer im browser (round trip inkl. http) */
+export async function timed<T>(call: () => Promise<T>): Promise<{ value: T; ms: number }> {
+  const t0 = performance.now()
+  const value = await call()
+  return { value, ms: Math.round(performance.now() - t0) }
+}

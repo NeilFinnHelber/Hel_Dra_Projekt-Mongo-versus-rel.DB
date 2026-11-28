@@ -1,0 +1,188 @@
+<script setup lang="ts">
+import { computed, onMounted } from 'vue'
+import type { BenchmarkResult, Database, InsertReport, InsertSummary } from '../api'
+import { useRuns } from '../runs'
+
+// alle läufe aller benchmark-arten in einer liste, neueste zuerst, einklappbar.
+// jede art hat ihren eigenen anzeige-block (kind), weitere arten kommen als weiterer block dazu.
+
+const DATABASES: Database[] = ['rel', 'mongo', 'mongo-ref']
+
+const { queryRuns, insertRuns, error, refresh } = useRuns()
+
+type Run = { kind: 'query'; key: string; startedAt: string; run: BenchmarkResult } | { kind: 'insert'; key: string; startedAt: string; run: InsertReport }
+
+const runs = computed<Run[]>(() =>
+  [
+    ...queryRuns.value.map((run) => ({ kind: 'query' as const, key: `query-${run.id}`, startedAt: run.startedAt, run })),
+    ...insertRuns.value.map((run) => ({ kind: 'insert' as const, key: `insert-${run.id}`, startedAt: run.startedAt, run })),
+  ].sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+)
+
+// ---------- query-benchmark ----------
+
+/**
+ * durationsMs als tabelle: zeile = operation, spalte = datenbank.
+ * compare keys haben einen db prefix ("mongo.findAllMs"), run keys nicht ("findAllMs").
+ */
+function queryTable(r: BenchmarkResult) {
+  const columns: string[] = []
+  const rows = new Map<string, Record<string, number>>()
+  for (const [key, ms] of Object.entries(r.durationsMs)) {
+    const m = key.match(/^(rel|mongo-ref|mongo)\.(.+)$/)
+    const db = m ? m[1] : r.database
+    const op = (m ? m[2] : key).replace(/Ms$/, '')
+    if (!columns.includes(db)) columns.push(db)
+    rows.set(op, { ...rows.get(op), [db]: ms })
+  }
+  columns.sort((a, b) => DATABASES.indexOf(a as Database) - DATABASES.indexOf(b as Database))
+  return { columns, rows: [...rows.entries()] }
+}
+
+/** schnellste db in einer zeile hervorheben (nur bei mehreren spalten) */
+function isFastest(values: Record<string, number>, db: string) {
+  const all = Object.values(values)
+  return all.length > 1 && values[db] === Math.min(...all)
+}
+
+// ---------- insert-benchmark ----------
+
+/** zeilen nach skalierung gruppiert, schnellster mittelwert pro skalierung markiert */
+function insertRows(r: InsertReport) {
+  const list = [...(r.summaries ?? [])].sort(
+    (a, b) => a.scale - b.scale || DATABASES.indexOf(a.database) - DATABASES.indexOf(b.database),
+  )
+  const fastest = new Map<number, number>()
+  for (const s of list) {
+    fastest.set(s.scale, Math.min(fastest.get(s.scale) ?? Infinity, s.meanMs))
+  }
+  return list.map((s) => ({
+    ...s,
+    fastest: list.filter((x) => x.scale === s.scale).length > 1 && s.meanMs === fastest.get(s.scale),
+  }))
+}
+
+function fmt(ms: number) {
+  return ms.toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+}
+
+function rate(s: InsertSummary) {
+  return Math.round(s.recordsPerSecond).toLocaleString('de-AT')
+}
+
+onMounted(refresh)
+</script>
+
+<template>
+  <section class="card">
+    <h2>Laufzeiten</h2>
+    <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="runs.length === 0" class="hint empty">Noch keine Läufe.</p>
+
+    <!-- neuester lauf offen, ältere zugeklappt (klick auf die kopfzeile öffnet/schließt) -->
+    <details v-for="(entry, i) in runs" :key="entry.key" class="result" :open="i === 0">
+      <!-- ---------- query-benchmark ---------- -->
+      <template v-if="entry.kind === 'query'">
+        <summary>
+          <span class="kind">Query</span>
+          <strong>Lauf {{ entry.run.id }}</strong>
+          <span class="result-title" :data-db="entry.run.type === 'compare' ? undefined : entry.run.database">{{
+            entry.run.type === 'compare' ? 'Vergleich' : entry.run.database
+          }}</span>
+          <span>{{ entry.run.scale.toLocaleString('de-AT') }} Datensätze</span>
+          <span :class="['variant', { indexed: entry.run.indexVariant }]">{{
+            entry.run.indexVariant ? 'mit Index' : 'ohne Index'
+          }}</span>
+          <span :class="['status', entry.run.status.toLowerCase()]">{{ entry.run.status }}</span>
+          <span
+            v-if="entry.run.type === 'compare' && entry.run.countsMatch !== null"
+            :class="entry.run.countsMatch ? 'ok' : 'error'"
+          >
+            Ergebnisse {{ entry.run.countsMatch ? 'gleich' : 'unterschiedlich' }}
+          </span>
+        </summary>
+
+        <p v-if="entry.run.error" class="error">{{ entry.run.error }}</p>
+        <div v-if="Object.keys(entry.run.durationsMs).length > 0" class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Operation</th>
+                <th v-for="db in queryTable(entry.run).columns" :key="db" class="num" :data-db="db">{{ db }} (ms)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="[op, values] in queryTable(entry.run).rows" :key="op">
+                <td>{{ op }}</td>
+                <td
+                  v-for="db in queryTable(entry.run).columns"
+                  :key="db"
+                  :class="['num', { fastest: isFastest(values, db) }]"
+                >
+                  {{ values[db] ?? '–' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+
+      <!-- ---------- insert-benchmark ---------- -->
+      <template v-else-if="entry.kind === 'insert'">
+        <summary>
+          <span class="kind insert">Insert</span>
+          <strong>Lauf {{ entry.run.id }}</strong>
+          <span class="result-title">{{ entry.run.config.databases.join(', ') }}</span>
+          <span>{{ entry.run.config.scales.map((s) => s.toLocaleString('de-AT')).join(' / ') }} Datensätze</span>
+          <span>{{ entry.run.config.repetitions }} Wiederholungen</span>
+          <span :class="['status', entry.run.status.toLowerCase()]">{{ entry.run.status }}</span>
+          <span v-if="entry.run.status === 'RUNNING'" class="hint running-hint">
+            {{ entry.run.completedSteps }} / {{ entry.run.totalSteps }} Messungen
+          </span>
+        </summary>
+
+        <progress
+          v-if="entry.run.status === 'RUNNING'"
+          :value="entry.run.completedSteps"
+          :max="entry.run.totalSteps"
+        ></progress>
+        <p v-if="entry.run.error" class="error">{{ entry.run.error }}</p>
+        <div v-if="insertRows(entry.run).length > 0" class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="num">Datensätze</th>
+                <th>Datenbank</th>
+                <th class="num">n</th>
+                <th class="num">Mittelwert (ms)</th>
+                <th class="num">Median (ms)</th>
+                <th class="num">Min (ms)</th>
+                <th class="num">Max (ms)</th>
+                <th class="num">Std.-Abw. (ms)</th>
+                <th class="num">Datensätze/s</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in insertRows(entry.run)" :key="`${s.scale}-${s.database}`">
+                <td class="num">{{ s.scale.toLocaleString('de-AT') }}</td>
+                <td><span class="db-tag" :data-db="s.database">{{ s.database }}</span></td>
+                <td class="num">{{ s.n }}</td>
+                <td :class="['num', { fastest: s.fastest }]">{{ fmt(s.meanMs) }}</td>
+                <td class="num">{{ fmt(s.medianMs) }}</td>
+                <td class="num">{{ fmt(s.minMs) }}</td>
+                <td class="num">{{ fmt(s.maxMs) }}</td>
+                <td class="num">{{ fmt(s.stddevMs) }}</td>
+                <td class="num">{{ rate(s) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-if="entry.run.status !== 'RUNNING'" class="downloads">
+          <a :href="`/tests/insert/${entry.run.id}/summary.csv`" download>summary.csv</a>
+          <a :href="`/tests/insert/${entry.run.id}/measurements.csv`" download>measurements.csv</a>
+          <a :href="`/tests/insert/${entry.run.id}`" target="_blank">JSON</a>
+        </p>
+      </template>
+    </details>
+  </section>
+</template>

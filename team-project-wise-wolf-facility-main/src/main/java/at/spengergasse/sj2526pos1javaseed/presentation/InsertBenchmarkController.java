@@ -1,4 +1,9 @@
-package at.spengergasse.sj2526pos1javaseed.benchmark.write;
+package at.spengergasse.sj2526pos1javaseed.presentation;
+
+import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkConfig;
+import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkCsv;
+import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkReport;
+import at.spengergasse.sj2526pos1javaseed.benchmark.write.InsertBenchmark;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
@@ -12,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -19,6 +25,7 @@ import java.util.Map;
  *
  * <pre>
  * POST /tests/insert                     startet async (202), body = BenchmarkConfig, alle felder optional
+ * GET  /tests/insert                     alle läufe seit dem backend start, neueste zuerst
  * GET  /tests/insert/{id}                report (status, fortschritt, messungen, statistik) als json
  * GET  /tests/insert/{id}/measurements.csv  alle einzelmessungen
  * GET  /tests/insert/{id}/summary.csv       statistik
@@ -45,6 +52,11 @@ public class InsertBenchmarkController {
     public ResponseEntity<BenchmarkReport> start(@RequestBody(required = false) BenchmarkConfig config) {
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(benchmark.start(config != null ? config : BenchmarkConfig.defaults()));
+    }
+
+    @GetMapping
+    public List<BenchmarkReport> all() {
+        return benchmark.all();
     }
 
     @GetMapping("/{id}")

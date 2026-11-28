@@ -35,8 +35,16 @@ public class CustomerService {
                 .firstName(command.firstName())
                 .lastName(command.lastName())
                 .email(command.email())
-                .nickname(command.firstName().toLowerCase() + "_" + command.lastName().toLowerCase() + "_" + System.currentTimeMillis())
-                .permission(at.spengergasse.sj2526pos1javaseed.Domain.Permission.Customer)
+                .nickname(command.nickname() != null && !command.nickname().isBlank()
+                        ? command.nickname()
+                        : command.firstName().toLowerCase() + "_" + command.lastName().toLowerCase() + "_" + System.currentTimeMillis())
+                .permission(command.permission() != null
+                        ? command.permission()
+                        : at.spengergasse.sj2526pos1javaseed.Domain.Permission.Customer)
+                .address(command.hasAddress()
+                        ? new at.spengergasse.sj2526pos1javaseed.Domain.Address(
+                                command.street(), command.city(), command.zipCode(), command.country())
+                        : null)
                 .build();
 
         return customerRepository.save(customer);
@@ -66,6 +74,25 @@ public class CustomerService {
     // alle kunden als liste zurückgeben
     public java.util.List<Customer> getAll() {
         return customerRepository.findAll();
+    }
+
+    /**
+     * anzahl billings und bestellungen pro kunde: customerId -> [billings, bestellungen]
+     * zwei gruppierte abfragen für alle ids (statt lazy listen pro kunde zu laden)
+     */
+    @Transactional(readOnly = true)
+    public java.util.Map<Long, long[]> countRelations(java.util.Collection<Long> customerIds) {
+        java.util.Map<Long, long[]> counts = new java.util.HashMap<>();
+        if (customerIds == null || customerIds.isEmpty()) {
+            return counts;
+        }
+        for (Object[] row : customerRepository.countBillingsByCustomer(customerIds)) {
+            counts.computeIfAbsent((Long) row[0], k -> new long[2])[0] = (Long) row[1];
+        }
+        for (Object[] row : customerRepository.countOrdersByCustomer(customerIds)) {
+            counts.computeIfAbsent((Long) row[0], k -> new long[2])[1] = (Long) row[1];
+        }
+        return counts;
     }
 
     // alle kunden seitenweise zurückgeben
