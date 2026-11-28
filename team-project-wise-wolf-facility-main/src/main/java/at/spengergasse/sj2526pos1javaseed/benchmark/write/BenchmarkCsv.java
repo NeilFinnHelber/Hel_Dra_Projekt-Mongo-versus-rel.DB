@@ -14,7 +14,7 @@ import java.util.Locale;
  * summary       statistik pro (operation, db, skalierung)
  * </pre>
  *
- * wird von GET /tests/insert/{id}/*.csv ausgeliefert, k6 speichert es als datei.
+ * wird von GET /tests/write/{id}/*.csv ausgeliefert, k6 speichert es als datei.
  * zahlen immer mit punkt als dezimaltrenner (Locale.ROOT)
  */
 public final class BenchmarkCsv {

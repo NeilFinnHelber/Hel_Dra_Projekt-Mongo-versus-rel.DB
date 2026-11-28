@@ -6,10 +6,10 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * status + ergebnis eines insert benchmark laufs
+ * status + ergebnis eines write benchmark laufs (insert, update, delete)
  *
- * - wird von POST /tests/insert angelegt (status RUNNING), k6 pollt
- *   GET /tests/insert/{id} bis FINISHED/FAILED (wie BenchmarkResult bei /tests/run)
+ * - wird von POST /tests/write angelegt (status RUNNING), k6 und frontend pollen
+ *   GET /tests/write/{id} bis FINISHED/FAILED (wie BenchmarkResult bei /tests/run)
  * - enthält alle einzelmessungen, statistik und umgebungsinfos
  *   (db versionen, durability)
  */
@@ -32,12 +32,11 @@ public class BenchmarkReport {
     public BenchmarkReport(long id, BenchmarkConfig config) {
         this.id = id;
         this.config = config;
-        this.totalSteps = config.scales().size() * config.databases().size()
+        this.totalSteps = config.scales().size() * config.operations().size() * config.databases().size()
                 * (config.warmups() + config.repetitions());
     }
 
     public long getId() { return id; }
-    public String getOperation() { return InsertBenchmark.OPERATION; }
     public BenchmarkConfig getConfig() { return config; }
     public Instant getStartedAt() { return startedAt; }
     public Instant getFinishedAt() { return finishedAt; }
@@ -52,7 +51,7 @@ public class BenchmarkReport {
 
     void setEnvironment(Map<String, String> environment) { this.environment = Map.copyOf(environment); }
 
-    // add/finish: vom InsertBenchmark genutzt, public für den controller-test in presentation
+    // add/finish: vom WriteBenchmark genutzt, public für den controller-test in presentation
     public void add(BenchmarkMeasurement measurement) { measurements.add(measurement); }
 
     public void finish() {

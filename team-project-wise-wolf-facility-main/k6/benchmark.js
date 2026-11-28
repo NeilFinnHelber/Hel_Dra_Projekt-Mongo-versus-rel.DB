@@ -13,11 +13,12 @@
 //   BASE_URL=http://localhost:8080 MODE=benchmark DATABASE=rel SCALE=10000 INDEX=true k6 run k6/benchmark.js
 //   MODE=compare SCALES=1000,10000,100000 k6 run k6/benchmark.js
 //   MODE=crud VUS=10 DURATION=30s k6 run k6/benchmark.js
-//   MODE=insert k6 run k6/benchmark.js                      # insert benchmark #8 (defaults: alle dbs, 100/1000/100000, 1+5 laeufe)
-//   MODE=insert DATABASES=rel,mongo SCALES=100,1000 REPETITIONS=3 WARMUPS=1 k6 run k6/benchmark.js
+//   MODE=insert k6 run k6/benchmark.js                      # write benchmark nur insert (defaults: alle dbs, 100/1000/100000, 1+5 laeufe)
+//   MODE=write k6 run k6/benchmark.js                       # write benchmark: insert, update mit/ohne filter, delete mit filter
+//   MODE=write OPERATIONS=update-filter,delete-filter DATABASES=rel,mongo SCALES=100,1000 REPETITIONS=3 k6 run k6/benchmark.js
 //
 // output: benchmark-results.json + benchmark-results.csv landen im cwd
-//         (MODE=insert: insert-<zeitstempel>.csv / -summary.csv / .json)
+//         (MODE=insert/write: <mode>-<zeitstempel>.csv / -summary.csv / .json)
 
 import http from 'k6/http';
 import { check, sleep } from 'k6';
@@ -25,6 +26,8 @@ import { textSummary } from 'https://jslib.k6.io/k6-summary/0.0.3/index.js';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const MODE = __ENV.MODE || 'benchmark';
+// insert = write benchmark nur mit insert, write = mit allen operationen
+const WRITE_MODE = MODE === 'insert' || MODE === 'write';
 const DATABASE = __ENV.DATABASE || 'mongo';
 const SCALE = Number(__ENV.SCALE || 1000);
 const INDEX = (__ENV.INDEX || 'false') === 'true';
@@ -40,7 +43,7 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 // fertige benchmark results sammeln, damit handleSummary csv/json draus bauen kann
 var benchmarkResults = [];
 
-// insert modus: alles passiert in setup() (siehe unten), daher grosszuegiger setup timeout
+// write modus (MODE=insert oder MODE=write): alles passiert in setup() (siehe unten), daher grosszuegiger setup timeout
 const INSERT_OPTIONS = {
   setupTimeout: `${MAX_WAIT_S + 60}s`,
   scenarios: {
@@ -57,7 +60,7 @@ const INSERT_OPTIONS = {
 };
 
 export const options =
-  MODE === 'insert'
+  WRITE_MODE
     ? INSERT_OPTIONS
     : MODE === 'crud'
     ? {
@@ -177,8 +180,9 @@ export function compareFlow() {
   });
 }
 
-// ---------- insert modus (issue #8) ----------
-// startet den insert benchmark (POST /tests/insert) und pollt GET /tests/insert/{id}.
+// ---------- write modus (MODE=insert / MODE=write) ----------
+// startet den write benchmark (POST /tests/write) und pollt GET /tests/write/{id}.
+// MODE=insert -> nur insert, MODE=write -> alle operationen (oder OPERATIONS=...).
 // gemessen wird serverseitig (leere db, warmups + wiederholungen), k6 startet nur und speichert.
 // braucht app.testdata.endpoint-enabled=true in der app (endpoint leert die dbs).
 //
@@ -190,12 +194,17 @@ function csvList(value) {
 }
 
 export function setup() {
-  if (MODE !== 'insert') {
+  if (!WRITE_MODE) {
     return null;
   }
 
   // nur gesetzte env vars mitschicken, rest = server defaults
   const body = {};
+  body.operations = __ENV.OPERATIONS
+    ? csvList(__ENV.OPERATIONS)
+    : MODE === 'insert'
+      ? ['insert']
+      : ['insert', 'update-filter', 'update-all', 'delete-filter'];
   if (__ENV.DATABASES) body.databases = csvList(__ENV.DATABASES);
   if (__ENV.SCALES) body.scales = csvList(__ENV.SCALES).map(Number);
   if (__ENV.REPETITIONS) body.repetitions = Number(__ENV.REPETITIONS);
@@ -203,8 +212,8 @@ export function setup() {
   if (__ENV.SEED) body.seed = Number(__ENV.SEED);
   if (__ENV.CHUNK_SIZE) body.chunkSize = Number(__ENV.CHUNK_SIZE);
 
-  const res = http.post(`${BASE_URL}/tests/insert`, JSON.stringify(body), { headers: JSON_HEADERS });
-  check(res, { 'insert started (202)': (r) => r.status === 202 });
+  const res = http.post(`${BASE_URL}/tests/write`, JSON.stringify(body), { headers: JSON_HEADERS });
+  check(res, { 'write started (202)': (r) => r.status === 202 });
   if (res.status !== 202) {
     console.error(`tests/insert failed: ${res.status} ${res.body}`);
     return null;
@@ -212,45 +221,45 @@ export function setup() {
 
   let report = res.json();
   const id = report.id;
-  console.log(`insert benchmark ${id} gestartet: ${JSON.stringify(report.config)} -> ${report.totalSteps} messungen`);
+  console.log(`write benchmark ${id} gestartet: ${JSON.stringify(report.config)} -> ${report.totalSteps} messungen`);
 
   const deadline = Date.now() + MAX_WAIT_S * 1000;
   while (report.status === 'RUNNING' && Date.now() < deadline) {
     sleep(POLL_S);
-    const r = http.get(`${BASE_URL}/tests/insert/${id}`);
-    check(r, { 'insert report ok': (x) => x.status === 200 });
+    const r = http.get(`${BASE_URL}/tests/write/${id}`);
+    check(r, { 'write report ok': (x) => x.status === 200 });
     if (r.status === 200) {
       report = r.json();
-      console.log(`insert ${id}: ${report.completedSteps}/${report.totalSteps} messungen`);
+      console.log(`write ${id}: ${report.completedSteps}/${report.totalSteps} messungen`);
     }
   }
 
   if (report.status === 'RUNNING') {
-    console.error(`insert ${id} timeout nach ${MAX_WAIT_S}s`);
+    console.error(`write ${id} timeout nach ${MAX_WAIT_S}s`);
     return null;
   }
   if (report.status === 'FAILED') {
-    console.error(`insert ${id} FAILED: ${report.error}`);
+    console.error(`write ${id} FAILED: ${report.error}`);
   }
 
   (report.summaries || []).forEach((s) => {
-    console.log(`${s.database} scale=${s.scale}: mean ${s.meanMs.toFixed(3)} ms, median ${s.medianMs.toFixed(3)} ms (n=${s.n})`);
+    console.log(`${s.operation} ${s.database} scale=${s.scale}: mean ${s.meanMs.toFixed(3)} ms, median ${s.medianMs.toFixed(3)} ms (n=${s.n})`);
   });
 
   return {
     report: report,
-    measurementsCsv: http.get(`${BASE_URL}/tests/insert/${id}/measurements.csv`).body,
-    summaryCsv: http.get(`${BASE_URL}/tests/insert/${id}/summary.csv`).body,
+    measurementsCsv: http.get(`${BASE_URL}/tests/write/${id}/measurements.csv`).body,
+    summaryCsv: http.get(`${BASE_URL}/tests/write/${id}/summary.csv`).body,
   };
 }
 
 // eigentliche arbeit passiert in setup()
 export function insertFlow() {}
 
-// insert-<yyyyMMdd-HHmmss> aus dem startzeitpunkt (utc) vom server
+// <mode>-<yyyyMMdd-HHmmss> aus dem startzeitpunkt (utc) vom server
 function insertFileBase(report) {
   const ts = (report.startedAt || new Date().toISOString()).slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-  return `insert-${ts}`;
+  return `${MODE}-${ts}`;
 }
 
 // ---------- helpers ----------
@@ -351,7 +360,7 @@ export function crudFlow() {
 // csv hat eine zeile pro operation (insertBatchMs, findAllMs, ...)
 
 export function handleSummary(data) {
-  if (MODE === 'insert') {
+  if (WRITE_MODE) {
     const out = { stdout: textSummary(data, { indent: ' ', enableColors: true }) };
     const insert = data.setup_data;
     if (insert && insert.report) {

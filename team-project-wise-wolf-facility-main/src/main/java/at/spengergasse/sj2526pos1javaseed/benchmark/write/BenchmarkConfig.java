@@ -7,13 +7,14 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * konfiguration eines insert benchmark laufs = request body von POST /tests/insert
+ * konfiguration eines write benchmark laufs = request body von POST /tests/write
  *
- * - alle felder optional, null -> default (issue #8: 3 dbs, 100/1000/100000,
+ * - alle felder optional, null -> default (insert, 3 dbs, 100/1000/100000,
  *   1 warmup + 5 wiederholungen)
  * - wird im konstruktor validiert, ungültige werte -> IllegalArgumentException
  *   (bevor irgendeine db angefasst wird)
  *
+ * @param operations  teilmenge von insert, update-filter, update-all, delete-filter
  * @param databases   teilmenge von rel, mongo, mongo-ref (einzeln wählbar)
  * @param scales      anzahl kunden pro datensatz, je 10 - 100.000
  * @param repetitions gemessene wiederholungen pro kombination (fließen in die statistik)
@@ -21,27 +22,17 @@ import java.util.Objects;
  * @param seed        seed vom testdaten generator
  * @param chunkSize   kunden pro chunk = pro jdbc batch / insertMany
  */
-public record BenchmarkConfig(List<String> databases, List<Integer> scales,
+public record BenchmarkConfig(List<String> operations, List<String> databases, List<Integer> scales,
                               Integer repetitions, Integer warmups, Long seed, Integer chunkSize) {
 
+    public static final List<String> SUPPORTED_OPERATIONS =
+            List.of("insert", "update-filter", "update-all", "delete-filter");
     public static final List<String> SUPPORTED_DATABASES = List.of("rel", "mongo", "mongo-ref");
     public static final List<Integer> DEFAULT_SCALES = List.of(100, 1000, 100_000);
 
     public BenchmarkConfig {
-        databases = databases == null || databases.isEmpty() ? SUPPORTED_DATABASES : databases.stream()
-                .filter(Objects::nonNull)
-                .map(d -> d.strip().toLowerCase(Locale.ROOT))
-                .filter(d -> !d.isEmpty())
-                .distinct()
-                .toList();
-        for (String d : databases) {
-            if (!SUPPORTED_DATABASES.contains(d)) {
-                throw new IllegalArgumentException("unbekannte datenbank '" + d + "', erlaubt: " + SUPPORTED_DATABASES);
-            }
-        }
-        if (databases.isEmpty()) {
-            throw new IllegalArgumentException("mindestens eine datenbank angeben: " + SUPPORTED_DATABASES);
-        }
+        operations = normalize(operations, List.of("insert"), SUPPORTED_OPERATIONS, "operation");
+        databases = normalize(databases, SUPPORTED_DATABASES, SUPPORTED_DATABASES, "datenbank");
         scales = scales == null || scales.isEmpty() ? DEFAULT_SCALES
                 : scales.stream().filter(Objects::nonNull).distinct().toList();
         for (int s : scales) {
@@ -65,9 +56,31 @@ public record BenchmarkConfig(List<String> databases, List<Integer> scales,
         }
     }
 
+    /** null/leer -> default, sonst kleinschreiben, doppelte raus, gegen erlaubte werte prüfen (reihenfolge wie erlaubt) */
+    private static List<String> normalize(List<String> values, List<String> defaults, List<String> allowed, String what) {
+        if (values == null || values.isEmpty()) {
+            return defaults;
+        }
+        List<String> cleaned = values.stream()
+                .filter(Objects::nonNull)
+                .map(v -> v.strip().toLowerCase(Locale.ROOT))
+                .filter(v -> !v.isEmpty())
+                .distinct()
+                .toList();
+        for (String v : cleaned) {
+            if (!allowed.contains(v)) {
+                throw new IllegalArgumentException("unbekannte " + what + " '" + v + "', erlaubt: " + allowed);
+            }
+        }
+        if (cleaned.isEmpty()) {
+            throw new IllegalArgumentException("mindestens eine " + what + " angeben: " + allowed);
+        }
+        return allowed.stream().filter(cleaned::contains).toList();
+    }
+
     /** alle defaults */
     public static BenchmarkConfig defaults() {
-        return new BenchmarkConfig(null, null, null, null, null, null);
+        return new BenchmarkConfig(null, null, null, null, null, null, null);
     }
 
     public boolean includesRelational() {

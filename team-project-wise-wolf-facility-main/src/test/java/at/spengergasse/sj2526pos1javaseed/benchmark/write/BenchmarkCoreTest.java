@@ -39,31 +39,31 @@ class BenchmarkCoreTest {
 
     @Test
     void config_normalizes_and_validates() {
-        BenchmarkConfig c = new BenchmarkConfig(List.of("REL", "mongo", "rel"), List.of(100, 100, 1000),
+        BenchmarkConfig c = new BenchmarkConfig(null, List.of("REL", "mongo", "rel"), List.of(100, 100, 1000),
                 null, null, null, null);
         assertThat(c.databases()).containsExactly("rel", "mongo");
         assertThat(c.scales()).containsExactly(100, 1000);
         assertThat(c.includesRelational()).isTrue();
         assertThat(c.includesMongo()).isTrue();
-        assertThat(new BenchmarkConfig(List.of("mongo-ref"), List.of(10), 1, 0, 1L, 1)
+        assertThat(new BenchmarkConfig(null, List.of("mongo-ref"), List.of(10), 1, 0, 1L, 1)
                 .includesRelational()).isFalse();
     }
 
     @Test
     void config_rejects_invalid_values() {
-        assertThatThrownBy(() -> new BenchmarkConfig(List.of("oracle"), null, null, null, null, null))
+        assertThatThrownBy(() -> new BenchmarkConfig(null, List.of("oracle"), null, null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("oracle");
-        assertThatThrownBy(() -> new BenchmarkConfig(List.of(" "), null, null, null, null, null))
+        assertThatThrownBy(() -> new BenchmarkConfig(null, List.of(" "), null, null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new BenchmarkConfig(null, List.of(5), null, null, null, null))
+        assertThatThrownBy(() -> new BenchmarkConfig(null, null, List.of(5), null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new BenchmarkConfig(null, List.of(200_000), null, null, null, null))
+        assertThatThrownBy(() -> new BenchmarkConfig(null, null, List.of(200_000), null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new BenchmarkConfig(null, null, 0, null, null, null))
+        assertThatThrownBy(() -> new BenchmarkConfig(null, null, null, 0, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new BenchmarkConfig(null, null, null, -1, null, null))
+        assertThatThrownBy(() -> new BenchmarkConfig(null, null, null, null, -1, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new BenchmarkConfig(null, null, null, null, null, 0))
+        assertThatThrownBy(() -> new BenchmarkConfig(null, null, null, null, null, null, 0))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -108,7 +108,7 @@ class BenchmarkCoreTest {
 
     private static BenchmarkReport report() {
         BenchmarkReport report = new BenchmarkReport(7,
-                new BenchmarkConfig(List.of("rel", "mongo"), List.of(100), 2, 1, 42L, 1000));
+                new BenchmarkConfig(null, List.of("rel", "mongo"), List.of(100), 2, 1, 42L, 1000));
         report.setEnvironment(Map.of("mongoWriteConcernClient", "WriteConcern{w=null}"));
         report.add(m(1, "rel", 100, 1, true, 12.3456));
         report.add(m(2, "rel", 100, 1, false, 10.5));
@@ -147,7 +147,7 @@ class BenchmarkCoreTest {
         JsonNode json = mapper.readTree(mapper.writeValueAsString(report()));
 
         assertThat(json.get("id").asLong()).isEqualTo(7);
-        assertThat(json.get("operation").asText()).isEqualTo("insert");
+        assertThat(json.get("config").get("operations").get(0).asText()).isEqualTo("insert");
         assertThat(json.get("status").asText()).isEqualTo("FINISHED");
         assertThat(json.get("config").get("databases")).hasSize(2);
         assertThat(json.get("config").get("repetitions").asInt()).isEqualTo(2);
@@ -185,5 +185,46 @@ class BenchmarkCoreTest {
     void chunks_cover_all_items_in_order() {
         List<List<Integer>> chunks = BenchmarkDataset.chunks(List.of(1, 2, 3, 4, 5, 6, 7), 3);
         assertThat(chunks).containsExactly(List.of(1, 2, 3), List.of(4, 5, 6), List.of(7));
+    }
+
+    // ---------- operationen ----------
+
+    @Test
+    void operations_default_to_insert_and_are_validated() {
+        assertThat(BenchmarkConfig.defaults().operations()).containsExactly("insert");
+        // reihenfolge wie erlaubt, doppelte raus, gross/klein egal
+        BenchmarkConfig c = new BenchmarkConfig(List.of("DELETE-FILTER", "insert", "update-all", "insert"),
+                null, List.of(10), 1, 0, 1L, 10);
+        assertThat(c.operations()).containsExactly("insert", "update-all", "delete-filter");
+        assertThatThrownBy(() -> new BenchmarkConfig(List.of("truncate"), null, null, null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("truncate");
+        // schritte = skalierungen x operationen x dbs x (warmups + wiederholungen)
+        assertThat(new BenchmarkReport(1, new BenchmarkConfig(List.of("insert", "update-all"),
+                List.of("rel", "mongo"), List.of(10, 20), 3, 1, 1L, 10)).getTotalSteps()).isEqualTo(2 * 2 * 2 * 4);
+    }
+
+    @Test
+    void filter_city_is_most_frequent_and_delete_expectations_add_up() {
+        BenchmarkDataset ds = BenchmarkDataset.generate(42, 1000, 1000);
+        String city = ds.filterCity();
+        long inCity = ds.customers().stream().filter(c -> city.equals(c.city())).count();
+        assertThat(ds.filterCustomers()).hasSize((int) inCity);
+        // keine andere stadt kommt öfter vor
+        ds.customers().stream().map(c -> c.city()).distinct().forEach(other ->
+                assertThat(ds.customers().stream().filter(c -> other.equals(c.city())).count()).isLessThanOrEqualTo(inCity));
+
+        long billings = ds.filterCustomers().stream().mapToLong(c -> c.billings().size()).sum();
+        long placements = ds.filterCustomers().stream().mapToLong(c -> c.placements().size()).sum();
+        assertThat(ds.expectedRelationalRowsAfterDelete())
+                .containsEntry("customer", 1000 - inCity)
+                .containsEntry("billing_information", ds.billingCount() - billings)
+                .containsEntry("orders", ds.placementCount() - placements)
+                .containsEntry("order_placement", ds.placementCount() - placements)
+                .containsEntry("film", ds.expectedRelationalRows().get("film"));
+        assertThat(ds.expectedReferencedCountsAfterDelete())
+                .containsEntry(MongoReferencedRepository.CUSTOMERS, 1000 - inCity)
+                .containsEntry(MongoReferencedRepository.ADDRESSES, 1000 - inCity)
+                .containsEntry(MongoReferencedRepository.ORDERS, ds.placementCount() - placements)
+                .containsEntry(MongoReferencedRepository.STORES, ds.expectedReferencedCounts().get(MongoReferencedRepository.STORES));
     }
 }

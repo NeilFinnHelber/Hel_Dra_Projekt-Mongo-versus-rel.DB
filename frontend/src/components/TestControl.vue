@@ -60,7 +60,7 @@ onMounted(refresh)
 <template>
   <section class="card">
     <h2>Query-Benchmark</h2>
-    <p class="hint">Finds, Updates, Delete und Aggregation. Die Insert-Messung hat einen eigenen Benchmark.</p>
+    <p class="hint">Finds, Updates, Delete und Aggregation. Insert, Update und Delete mit Wiederholungen misst der Write-Benchmark.</p>
     <form class="controls" @submit.prevent="start">
       <fieldset class="chips">
         <legend>Art</legend>

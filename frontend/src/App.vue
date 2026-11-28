@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import DataView from './components/DataView.vue'
-import InsertBenchmark from './components/InsertBenchmark.vue'
+import WriteBenchmark from './components/WriteBenchmark.vue'
 import RunHistory from './components/RunHistory.vue'
 import TestControl from './components/TestControl.vue'
 
@@ -23,7 +23,7 @@ watch(tab, (t) => history.replaceState(null, '', t === 'data' ? '#data' : locati
   <!-- v-show statt v-if: laufende tests pollen weiter, wenn man den tab wechselt -->
   <main v-show="tab === 'tests'">
     <TestControl />
-    <InsertBenchmark />
+    <WriteBenchmark />
     <RunHistory />
   </main>
   <main v-if="tab === 'data'">

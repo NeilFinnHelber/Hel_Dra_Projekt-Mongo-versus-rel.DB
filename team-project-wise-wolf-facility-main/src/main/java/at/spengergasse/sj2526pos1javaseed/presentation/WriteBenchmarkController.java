@@ -3,7 +3,7 @@ package at.spengergasse.sj2526pos1javaseed.presentation;
 import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkConfig;
 import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkCsv;
 import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkReport;
-import at.spengergasse.sj2526pos1javaseed.benchmark.write.InsertBenchmark;
+import at.spengergasse.sj2526pos1javaseed.benchmark.write.WriteBenchmark;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
@@ -21,14 +21,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * http einstieg für den insert benchmark, aufgerufen von k6 (MODE=insert)
+ * http einstieg für den write benchmark (insert, update, delete), aufgerufen von k6 und frontend
  *
  * <pre>
- * POST /tests/insert                     startet async (202), body = BenchmarkConfig, alle felder optional
- * GET  /tests/insert                     alle läufe seit dem backend start, neueste zuerst
- * GET  /tests/insert/{id}                report (status, fortschritt, messungen, statistik) als json
- * GET  /tests/insert/{id}/measurements.csv  alle einzelmessungen
- * GET  /tests/insert/{id}/summary.csv       statistik
+ * POST /tests/write                     startet async (202), body = BenchmarkConfig, alle felder optional
+ * GET  /tests/write                     alle läufe seit dem backend start, neueste zuerst
+ * GET  /tests/write/{id}                report (status, fortschritt, messungen, statistik) als json
+ * GET  /tests/write/{id}/measurements.csv  alle einzelmessungen
+ * GET  /tests/write/{id}/summary.csv       statistik
  * </pre>
  *
  * LEERT die gewählten dbs vor jeder wiederholung, deshalb nur mit
@@ -36,15 +36,15 @@ import java.util.Map;
  * default false). die host allowlist gilt zusätzlich.
  */
 @RestController
-@RequestMapping("/tests/insert")
+@RequestMapping("/tests/write")
 @ConditionalOnProperty(name = "app.testdata.endpoint-enabled", havingValue = "true")
-public class InsertBenchmarkController {
+public class WriteBenchmarkController {
 
     private static final String CSV = "text/csv;charset=UTF-8";
 
-    private final InsertBenchmark benchmark;
+    private final WriteBenchmark benchmark;
 
-    public InsertBenchmarkController(InsertBenchmark benchmark) {
+    public WriteBenchmarkController(WriteBenchmark benchmark) {
         this.benchmark = benchmark;
     }
 

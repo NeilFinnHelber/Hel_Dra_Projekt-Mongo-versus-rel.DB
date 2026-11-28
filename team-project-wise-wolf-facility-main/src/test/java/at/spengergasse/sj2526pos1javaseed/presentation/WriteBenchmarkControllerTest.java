@@ -4,7 +4,7 @@ import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkConfig;
 import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkCsv;
 import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkMeasurement;
 import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkReport;
-import at.spengergasse.sj2526pos1javaseed.benchmark.write.InsertBenchmark;
+import at.spengergasse.sj2526pos1javaseed.benchmark.write.WriteBenchmark;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,22 +29,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** http vertrag, den k6 (MODE=insert) nutzt */
-@WebMvcTest(value = InsertBenchmarkController.class,
+@WebMvcTest(value = WriteBenchmarkController.class,
         properties = "app.testdata.endpoint-enabled=true",
         excludeAutoConfiguration = {
                 org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration.class,
                 org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration.class})
-class InsertBenchmarkControllerTest {
+class WriteBenchmarkControllerTest {
 
     @MockitoBean
-    private InsertBenchmark benchmark;
+    private WriteBenchmark benchmark;
 
     @Autowired
     private MockMvc mockMvc;
 
     private static BenchmarkReport finishedReport() {
         BenchmarkReport report = new BenchmarkReport(3,
-                new BenchmarkConfig(List.of("rel"), List.of(100), 1, 0, 42L, 1000));
+                new BenchmarkConfig(null, List.of("rel"), List.of(100), 1, 0, 42L, 1000));
         report.add(BenchmarkMeasurement.of(1, "insert", "rel", 100, 1, false, 12_500_000, 100,
                 Instant.parse("2026-11-28T10:00:00Z")));
         report.finish();
@@ -55,7 +55,7 @@ class InsertBenchmarkControllerTest {
     void start_without_body_uses_defaults_and_returns_202() throws Exception {
         when(benchmark.start(any())).thenAnswer(inv -> new BenchmarkReport(1, inv.getArgument(0)));
 
-        mockMvc.perform(post("/tests/insert"))
+        mockMvc.perform(post("/tests/write"))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.status").value("RUNNING"))
@@ -68,7 +68,7 @@ class InsertBenchmarkControllerTest {
     void start_with_partial_body() throws Exception {
         when(benchmark.start(any())).thenAnswer(inv -> new BenchmarkReport(2, inv.getArgument(0)));
 
-        mockMvc.perform(post("/tests/insert").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/tests/write").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"databases\":[\"rel\",\"mongo\"],\"scales\":[100],\"repetitions\":3}"))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.config.databases.length()").value(2))
@@ -77,7 +77,7 @@ class InsertBenchmarkControllerTest {
 
     @Test
     void invalid_config_is_400_and_nothing_starts() throws Exception {
-        mockMvc.perform(post("/tests/insert").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/tests/write").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"databases\":[\"oracle\"]}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("oracle")));
@@ -88,17 +88,17 @@ class InsertBenchmarkControllerTest {
     void get_report_and_csv() throws Exception {
         when(benchmark.get(3)).thenReturn(Optional.of(finishedReport()));
 
-        mockMvc.perform(get("/tests/insert/3"))
+        mockMvc.perform(get("/tests/write/3"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("FINISHED"))
                 .andExpect(jsonPath("$.measurements.length()").value(1));
-        mockMvc.perform(get("/tests/insert/3/measurements.csv"))
+        mockMvc.perform(get("/tests/write/3/measurements.csv"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("text/csv"))
                 .andExpect(content().string(org.hamcrest.Matchers.startsWith(BenchmarkCsv.MEASUREMENT_HEADER)))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "1,rel,100,false,FINISHED,insert,12.500,1,false,100")));
-        mockMvc.perform(get("/tests/insert/3/summary.csv"))
+        mockMvc.perform(get("/tests/write/3/summary.csv"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.startsWith(BenchmarkCsv.SUMMARY_HEADER)));
     }
@@ -106,15 +106,15 @@ class InsertBenchmarkControllerTest {
     @Test
     void unknown_id_is_404() throws Exception {
         when(benchmark.get(99)).thenReturn(Optional.empty());
-        mockMvc.perform(get("/tests/insert/99")).andExpect(status().isNotFound());
-        mockMvc.perform(get("/tests/insert/99/measurements.csv")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/tests/write/99")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/tests/write/99/measurements.csv")).andExpect(status().isNotFound());
     }
 
     @Test
     void list_returns_all_reports() throws Exception {
         when(benchmark.all()).thenReturn(List.of(finishedReport()));
 
-        mockMvc.perform(get("/tests/insert"))
+        mockMvc.perform(get("/tests/write"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(3))

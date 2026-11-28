@@ -994,7 +994,7 @@ tbody tr:nth-child(n) td.fastest {
   color: var(--muted);
 }
 
-.kind.insert {
+.kind.write {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent-text);
@@ -1002,4 +1002,9 @@ tbody tr:nth-child(n) td.fastest {
 
 p.downloads {
   margin: 12px 0 0;
+}
+
+/* neue gruppe (operation + skalierung) in der write-tabelle */
+tr.group-start td {
+  border-top: 2px solid var(--border-strong);
 }
