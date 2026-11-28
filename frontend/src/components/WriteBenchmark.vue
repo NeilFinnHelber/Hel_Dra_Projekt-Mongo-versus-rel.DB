@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { api, type Database, type Operation } from '../api'
+import { api, DATABASE_LABELS, type Database, type Operation } from '../api'
 import { useRuns } from '../runs'
 
 // write benchmark über /tests/write: insert, update mit/ohne filter, delete mit filter.
 // vor jeder messung wird die db geleert und neu befüllt, damit sich die tests nicht stören.
 // die läufe zeigt RunHistory.
 
-const DATABASES: Database[] = ['rel', 'mongo', 'mongo-ref']
+// mongo-schema = gleiche collection mit json-schema validator -> laufzeitvergleich mit/ohne schema
+const DATABASES: Database[] = ['rel', 'mongo', 'mongo-schema', 'mongo-ref']
 const SCALES = [100, 1000, 10000, 100000]
 const OPERATIONS: { value: Operation; label: string }[] = [
   { value: 'insert', label: 'Insert' },
@@ -18,7 +19,7 @@ const OPERATIONS: { value: Operation; label: string }[] = [
 
 const available = ref<boolean | null>(null)
 const operations = ref<Operation[]>(OPERATIONS.map((o) => o.value))
-const databases = ref<Database[]>([...DATABASES])
+const databases = ref<Database[]>(['rel', 'mongo', 'mongo-ref'])
 const scales = ref<number[]>([100, 1000])
 const repetitions = ref(5)
 const warmups = ref(1)
@@ -81,7 +82,9 @@ onMounted(async () => {
       </fieldset>
       <fieldset class="chips">
         <legend>Datenbanken</legend>
-        <label v-for="db in DATABASES" :key="db"><input v-model="databases" type="checkbox" :value="db" /> {{ db }}</label>
+        <label v-for="db in DATABASES" :key="db">
+          <input v-model="databases" type="checkbox" :value="db" /> {{ DATABASE_LABELS[db] }}
+        </label>
       </fieldset>
       <fieldset class="chips">
         <legend>Skalierung</legend>

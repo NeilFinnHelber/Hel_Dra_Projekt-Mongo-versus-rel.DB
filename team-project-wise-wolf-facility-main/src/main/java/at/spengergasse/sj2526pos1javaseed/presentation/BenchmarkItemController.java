@@ -61,4 +61,14 @@ public class BenchmarkItemController {
                 ? ResponseEntity.noContent().build()
                 : ResponseEntity.notFound().build();
     }
+
+    /** dokument verletzt das json-schema der collection (CustomerSchema) -> 400 statt 500 */
+    @ExceptionHandler(com.mongodb.MongoWriteException.class)
+    public ResponseEntity<java.util.Map<String, String>> schemaViolation(com.mongodb.MongoWriteException e) {
+        if (e.getCode() != at.spengergasse.sj2526pos1javaseed.nosql.CustomerSchema.VALIDATION_ERROR_CODE) {
+            throw e;
+        }
+        return ResponseEntity.badRequest().body(java.util.Map.of(
+                "error", "Dokument verletzt das JSON-Schema der Collection customers"));
+    }
 }

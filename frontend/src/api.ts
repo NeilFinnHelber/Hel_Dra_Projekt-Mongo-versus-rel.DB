@@ -1,7 +1,16 @@
 // dünner client für die bestehende backend api (#18)
 // pfade sind relativ, der vite dev server leitet /tests und /items ans backend weiter
 
-export type Database = 'rel' | 'mongo' | 'mongo-ref'
+/** mongo-schema = mongo embedded mit aktivem json-schema validator (nur im write benchmark) */
+export type Database = 'rel' | 'mongo' | 'mongo-schema' | 'mongo-ref'
+
+/** anzeigenamen der datenbanken */
+export const DATABASE_LABELS: Record<Database, string> = {
+  rel: 'rel',
+  mongo: 'mongo',
+  'mongo-schema': 'mongo mit Schema',
+  'mongo-ref': 'mongo-ref',
+}
 
 /** BenchmarkResult aus GET /tests/results (BenchmarkRunner) */
 export interface BenchmarkResult {
@@ -61,6 +70,20 @@ export interface WriteReport {
   summaries: WriteSummary[]
 }
 
+/** ergebnis von POST /tests/schema: gültiges dokument angenommen, ungültige abgelehnt? */
+export interface SchemaCheckResult {
+  schemaActiveOnCustomers: boolean
+  allPassed: boolean
+  cases: {
+    name: string
+    description: string
+    expectRejected: boolean
+    rejected: boolean
+    passed: boolean
+    message: string
+  }[]
+}
+
 /** CustomerDocument aus /items (MongoDB, embedded modell); verschachtelte teile nur grob typisiert */
 export interface CustomerDocument {
   _id: number
@@ -104,6 +127,12 @@ export const api = {
   startWrite: (config: WriteConfig) => request<WriteReport>('POST', '/tests/write', config),
 
   writeReport: (id: number) => request<WriteReport>('GET', `/tests/write/${id}`),
+
+  /** json-schema der customers collection */
+  schema: () => request<Record<string, unknown>>('GET', '/tests/schema'),
+
+  /** prüft auf einer temporären collection, ob mongodb ungültige dokumente ablehnt */
+  schemaCheck: () => request<SchemaCheckResult>('POST', '/tests/schema'),
 
   /** alle write-läufe seit dem backend start (neueste zuerst) */
   writeReports: () => request<WriteReport[]>('GET', '/tests/write'),

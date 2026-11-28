@@ -1,5 +1,6 @@
 package at.spengergasse.sj2526pos1javaseed.testdata;
 
+import at.spengergasse.sj2526pos1javaseed.nosql.CustomerSchema;
 import at.spengergasse.sj2526pos1javaseed.nosql.MongoCustomerRepository;
 import at.spengergasse.sj2526pos1javaseed.nosql.model.CustomerDocument;
 import com.mongodb.client.MongoDatabase;
@@ -32,8 +33,12 @@ public class MongoTestDataWriter {
      * (und damit in einer zeitmessung) passiert
      */
     public void wipe() {
-        database.getCollection(MongoCustomerRepository.COLLECTION_NAME).drop();
-        database.createCollection(MongoCustomerRepository.COLLECTION_NAME);
+        wipe(false);
+    }
+
+    /** wie wipe(), die neue collection bekommt auf wunsch den json-schema validator (CustomerSchema) */
+    public void wipe(boolean withSchema) {
+        CustomerSchema.recreate(database, MongoCustomerRepository.COLLECTION_NAME, withSchema);
     }
 
     /** katalog wird nicht separat gespeichert, sondern pro placement eingebettet */

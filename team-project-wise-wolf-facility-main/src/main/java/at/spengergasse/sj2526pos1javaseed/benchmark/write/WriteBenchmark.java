@@ -59,6 +59,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * pro db:
  *   rel       jdbc (wie RelationalTestDataWriter), delete als ein statement mit data-modifying ctes
  *   mongo     ein dokument pro kunde -> updateMany / deleteMany (MongoCustomerRepository)
+ *   mongo-schema wie mongo, collection aber mit json-schema validator (CustomerSchema)
  *   mongo-ref adressen per stadt suchen, dann ref_* collections (MongoReferencedRepository)
  *
  * - start() läuft async auf einem single thread executor (wie BenchmarkRunner),
@@ -89,6 +90,10 @@ public class WriteBenchmark {
 
     @Value("${spring.datasource.url:}")
     private String datasourceUrl = "";
+
+    /** json-schema im normalbetrieb aktiv -> nach dem lauf wieder auf customers setzen */
+    @Value("${app.mongodb.schema-validation:true}")
+    private boolean schemaValidation = true;
 
     public WriteBenchmark(TestDataService testDataService,
                           JdbcTemplate jdbcTemplate,
@@ -178,6 +183,23 @@ public class WriteBenchmark {
         } catch (Exception e) {
             log.error("Write benchmark {} fehlgeschlagen: {}", report.getId(), e.getMessage(), e);
             report.fail(e.getMessage());
+        } finally {
+            restoreSchema(config);
+        }
+    }
+
+    /**
+     * das ziel "mongo" legt customers ohne validator an. danach den normalzustand wiederherstellen
+     * (schema aktiv, per collMod, daten bleiben), damit die app weiter validiert
+     */
+    private void restoreSchema(BenchmarkConfig config) {
+        if (!schemaValidation || !(config.databases().contains("mongo") || config.databases().contains("mongo-schema"))) {
+            return;
+        }
+        try {
+            at.spengergasse.sj2526pos1javaseed.nosql.CustomerSchema.apply(mongoDatabase, MongoCustomerRepository.COLLECTION_NAME);
+        } catch (Exception e) {
+            log.warn("JSON-Schema konnte nach dem lauf nicht wieder aktiviert werden: {}", e.getMessage());
         }
     }
 
@@ -190,7 +212,8 @@ public class WriteBenchmark {
     void prepare(String operation, String database, BenchmarkDataset dataset) {
         switch (database) {
             case "rel" -> relWriter.wipe();
-            case "mongo" -> mongoWriter.wipe();
+            case "mongo" -> mongoWriter.wipe(false);
+            case "mongo-schema" -> mongoWriter.wipe(true);
             case "mongo-ref" -> refWriter.wipe();
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         }
@@ -259,7 +282,7 @@ public class WriteBenchmark {
                     relWriter.writeCustomers(customers);
                 }
             }
-            case "mongo" -> {
+            case "mongo", "mongo-schema" -> {
                 for (List<CustomerDocument> docs : BenchmarkDataset.chunks(dataset.documents(), chunk)) {
                     mongoWriter.writeDocuments(docs);
                 }
@@ -280,7 +303,7 @@ public class WriteBenchmark {
         return switch (database) {
             case "rel" -> jdbcTemplate.update("update customer set last_name = ? where address_city = ?",
                     NEW_LAST_NAME, city);
-            case "mongo" -> mongoDatabase.getCollection(MongoCustomerRepository.COLLECTION_NAME)
+            case "mongo", "mongo-schema" -> mongoDatabase.getCollection(MongoCustomerRepository.COLLECTION_NAME)
                     .updateMany(Filters.eq("address.city", city), Updates.set("lastName", NEW_LAST_NAME))
                     .getModifiedCount();
             // referenziert: stadt steht in ref_addresses -> erst adress ids holen (wie ein join), dann kunden ändern
@@ -294,7 +317,7 @@ public class WriteBenchmark {
     private long updateAll(String database) {
         return switch (database) {
             case "rel" -> jdbcTemplate.update("update customer set last_name = ?", NEW_LAST_NAME);
-            case "mongo" -> mongoRepository.updateLastNameAll(NEW_LAST_NAME);
+            case "mongo", "mongo-schema" -> mongoRepository.updateLastNameAll(NEW_LAST_NAME);
             case "mongo-ref" -> refRepository.updateLastNameAll(NEW_LAST_NAME);
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         };
@@ -311,7 +334,7 @@ public class WriteBenchmark {
                     delete from customer where id in (select id from c)
                     """, city);
             // ein dokument pro kunde, alles eingebettet
-            case "mongo" -> mongoRepository.deleteByCity(city);
+            case "mongo", "mongo-schema" -> mongoRepository.deleteByCity(city);
             // kunden + adressen + billings + placements + bestellungen (summe aller gelöschten dokumente)
             case "mongo-ref" -> refRepository.deleteByCity(city);
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
@@ -332,7 +355,7 @@ public class WriteBenchmark {
     private Map<String, Long> expectedAfterInsert(String database, BenchmarkDataset dataset) {
         return switch (database) {
             case "rel" -> dataset.expectedRelationalRows();
-            case "mongo" -> Map.of(MongoCustomerRepository.COLLECTION_NAME, (long) dataset.scale());
+            case "mongo", "mongo-schema" -> Map.of(MongoCustomerRepository.COLLECTION_NAME, (long) dataset.scale());
             case "mongo-ref" -> dataset.expectedReferencedCounts();
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         };
@@ -341,7 +364,7 @@ public class WriteBenchmark {
     private Map<String, Long> expectedAfterDelete(String database, BenchmarkDataset dataset) {
         return switch (database) {
             case "rel" -> dataset.expectedRelationalRowsAfterDelete();
-            case "mongo" -> Map.of(MongoCustomerRepository.COLLECTION_NAME,
+            case "mongo", "mongo-schema" -> Map.of(MongoCustomerRepository.COLLECTION_NAME,
                     (long) dataset.scale() - dataset.filterCustomers().size());
             case "mongo-ref" -> dataset.expectedReferencedCountsAfterDelete();
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
@@ -351,7 +374,7 @@ public class WriteBenchmark {
     private Map<String, Long> actualCounts(String database) {
         return switch (database) {
             case "rel" -> relWriter.rowCounts();
-            case "mongo" -> Map.of(MongoCustomerRepository.COLLECTION_NAME, mongoWriter.count());
+            case "mongo", "mongo-schema" -> Map.of(MongoCustomerRepository.COLLECTION_NAME, mongoWriter.count());
             case "mongo-ref" -> refWriter.counts();
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         };
@@ -362,7 +385,7 @@ public class WriteBenchmark {
         return switch (database) {
             case "rel" -> jdbcTemplate.queryForObject("select count(*) from customer where last_name = ?",
                     Long.class, NEW_LAST_NAME);
-            case "mongo" -> mongoDatabase.getCollection(MongoCustomerRepository.COLLECTION_NAME)
+            case "mongo", "mongo-schema" -> mongoDatabase.getCollection(MongoCustomerRepository.COLLECTION_NAME)
                     .countDocuments(Filters.eq("lastName", NEW_LAST_NAME));
             case "mongo-ref" -> mongoDatabase.getCollection(MongoReferencedRepository.CUSTOMERS)
                     .countDocuments(Filters.eq("lastName", NEW_LAST_NAME));
@@ -427,6 +450,10 @@ public class WriteBenchmark {
                         + " (source=" + res.get("defaultWriteConcernSource") + ")";
             }));
             env.put("mongoWritePath", "insertMany per chunk and collection, updateMany/deleteMany (mongodb-driver-sync)");
+            if (config.databases().contains("mongo-schema")) {
+                env.put("mongoSchemaValidation", "mongo: customers ohne validator, mongo-schema: customers mit "
+                        + "$jsonSchema validator (validationLevel strict, validationAction error)");
+            }
         }
         return env;
     }

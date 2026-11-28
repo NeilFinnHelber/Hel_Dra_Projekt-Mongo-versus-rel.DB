@@ -75,7 +75,9 @@ async function run(action: () => Promise<string>) {
     error.value = null
   } catch (e) {
     const msg = String(e)
-    error.value = msg.includes('HTTP 404')
+    error.value = msg.includes('JSON-Schema')
+      ? 'Abgelehnt: das Dokument verletzt das JSON-Schema der Collection customers.'
+      : msg.includes('HTTP 404')
       ? `${noun.value} nicht gefunden (HTTP 404).`
       : msg.includes('HTTP 409')
         ? 'Kunde hat noch Bestellungen und kann nicht gelöscht werden.'

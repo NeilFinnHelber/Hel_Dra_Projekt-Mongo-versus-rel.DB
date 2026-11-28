@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import type { BenchmarkResult, Database, Operation, WriteReport, WriteSummary } from '../api'
+import { DATABASE_LABELS, type BenchmarkResult, type Database, type Operation, type WriteReport, type WriteSummary } from '../api'
 import { useRuns } from '../runs'
 
 // alle läufe aller benchmark-arten in einer liste, neueste zuerst, einklappbar.
 // jede art hat ihren eigenen anzeige-block (kind), weitere arten kommen als weiterer block dazu.
 
-const DATABASES: Database[] = ['rel', 'mongo', 'mongo-ref']
+const DATABASES: Database[] = ['rel', 'mongo', 'mongo-schema', 'mongo-ref']
 const OPERATION_LABELS: Record<Operation, string> = {
   insert: 'Insert',
   'update-filter': 'Update mit Filter',
@@ -148,7 +148,7 @@ onMounted(refresh)
           <span class="kind write">Write</span>
           <strong>Lauf {{ entry.run.id }}</strong>
           <span class="result-title">{{ entry.run.config.operations.map((o) => OPERATION_LABELS[o]).join(', ') }}</span>
-          <span>{{ entry.run.config.databases.join(', ') }}</span>
+          <span>{{ entry.run.config.databases.map((d) => DATABASE_LABELS[d]).join(', ') }}</span>
           <span>{{ entry.run.config.scales.map((s) => s.toLocaleString('de-AT')).join(' / ') }} Datensätze</span>
           <span>{{ entry.run.config.repetitions }} Wiederholungen</span>
           <span :class="['status', entry.run.status.toLowerCase()]">{{ entry.run.status }}</span>
@@ -188,7 +188,7 @@ onMounted(refresh)
               >
                 <td>{{ OPERATION_LABELS[s.operation] }}</td>
                 <td class="num">{{ s.scale.toLocaleString('de-AT') }}</td>
-                <td><span class="db-tag" :data-db="s.database">{{ s.database }}</span></td>
+                <td><span class="db-tag" :data-db="s.database">{{ DATABASE_LABELS[s.database] }}</span></td>
                 <td class="num">{{ s.n }}</td>
                 <td :class="['num', { fastest: s.fastest }]">{{ fmt(s.meanMs) }}</td>
                 <td class="num">{{ fmt(s.medianMs) }}</td>

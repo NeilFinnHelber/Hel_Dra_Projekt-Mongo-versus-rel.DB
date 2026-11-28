@@ -15,7 +15,8 @@ import java.util.Objects;
  *   (bevor irgendeine db angefasst wird)
  *
  * @param operations  teilmenge von insert, update-filter, update-all, delete-filter
- * @param databases   teilmenge von rel, mongo, mongo-ref (einzeln wählbar)
+ * @param databases   teilmenge von rel, mongo, mongo-schema, mongo-ref (einzeln wählbar);
+ *                    mongo-schema = mongo embedded mit aktivem json-schema validator
  * @param scales      anzahl kunden pro datensatz, je 10 - 100.000
  * @param repetitions gemessene wiederholungen pro kombination (fließen in die statistik)
  * @param warmups     aufwärmläufe pro kombination, werden exportiert aber nicht ausgewertet
@@ -27,12 +28,13 @@ public record BenchmarkConfig(List<String> operations, List<String> databases, L
 
     public static final List<String> SUPPORTED_OPERATIONS =
             List.of("insert", "update-filter", "update-all", "delete-filter");
-    public static final List<String> SUPPORTED_DATABASES = List.of("rel", "mongo", "mongo-ref");
+    public static final List<String> SUPPORTED_DATABASES = List.of("rel", "mongo", "mongo-schema", "mongo-ref");
+    public static final List<String> DEFAULT_DATABASES = List.of("rel", "mongo", "mongo-ref");
     public static final List<Integer> DEFAULT_SCALES = List.of(100, 1000, 100_000);
 
     public BenchmarkConfig {
         operations = normalize(operations, List.of("insert"), SUPPORTED_OPERATIONS, "operation");
-        databases = normalize(databases, SUPPORTED_DATABASES, SUPPORTED_DATABASES, "datenbank");
+        databases = normalize(databases, DEFAULT_DATABASES, SUPPORTED_DATABASES, "datenbank");
         scales = scales == null || scales.isEmpty() ? DEFAULT_SCALES
                 : scales.stream().filter(Objects::nonNull).distinct().toList();
         for (int s : scales) {
@@ -87,8 +89,8 @@ public record BenchmarkConfig(List<String> operations, List<String> databases, L
         return databases.contains("rel");
     }
 
-    /** mongo und mongo-ref liegen auf demselben mongo server */
+    /** mongo, mongo-schema und mongo-ref liegen auf demselben mongo server */
     public boolean includesMongo() {
-        return databases.contains("mongo") || databases.contains("mongo-ref");
+        return databases.contains("mongo") || databases.contains("mongo-schema") || databases.contains("mongo-ref");
     }
 }

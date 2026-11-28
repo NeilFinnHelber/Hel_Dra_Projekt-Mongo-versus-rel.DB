@@ -227,4 +227,13 @@ class BenchmarkCoreTest {
                 .containsEntry(MongoReferencedRepository.ORDERS, ds.placementCount() - placements)
                 .containsEntry(MongoReferencedRepository.STORES, ds.expectedReferencedCounts().get(MongoReferencedRepository.STORES));
     }
+
+    @Test
+    void mongo_schema_is_an_optional_target() {
+        assertThat(BenchmarkConfig.defaults().databases()).containsExactly("rel", "mongo", "mongo-ref");
+        BenchmarkConfig c = new BenchmarkConfig(null, List.of("mongo-schema", "mongo"), null, null, null, null, null);
+        assertThat(c.databases()).containsExactly("mongo", "mongo-schema");
+        assertThat(c.includesMongo()).isTrue();
+        assertThat(c.includesRelational()).isFalse();
+    }
 }
