@@ -162,3 +162,79 @@ td.fastest {
   background: var(--fastest);
   font-weight: 600;
 }
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 32px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.tabs button {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+}
+
+.tabs button.active {
+  color: var(--accent);
+  border-color: var(--border);
+  background: var(--bg);
+}
+
+.inline {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+label {
+  color: var(--text);
+}
+
+select,
+input[type='number'],
+input[type='text'],
+input[type='email'] {
+  font: inherit;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-left: 4px;
+}
+
+input[type='number'] {
+  width: 7em;
+}
+
+.scroll {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+
+table.clickable tbody tr {
+  cursor: pointer;
+}
+
+table.clickable tbody tr:hover {
+  background: var(--bg);
+}
+
+tr.selected td {
+  background: #e8f0fd;
+}
+
+.json {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  max-height: 480px;
+  overflow: auto;
+  font-size: 0.82rem;
+}

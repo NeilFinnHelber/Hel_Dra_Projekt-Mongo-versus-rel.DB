@@ -21,6 +21,19 @@ export interface BenchmarkResult {
   countsMatch: boolean | null
 }
 
+/** CustomerDocument aus /items (MongoDB, embedded modell); verschachtelte teile nur grob typisiert */
+export interface CustomerDocument {
+  _id: number
+  nickname: string
+  email: string
+  firstName: string
+  lastName: string
+  permission: string
+  address: { street: string; city: string; zipCode: string; country: string } | null
+  billingInformation: unknown[] | null
+  orderPlacements: unknown[] | null
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -43,4 +56,9 @@ export const api = {
     request<BenchmarkResult[]>('POST', '/tests/compare', { scales, index }),
 
   results: () => request<BenchmarkResult[]>('GET', '/tests/results'),
+
+  /** erste `limit` dokumente der customers collection */
+  items: (limit: number) => request<CustomerDocument[]>('GET', `/items?limit=${limit}`),
+
+  item: (id: number) => request<CustomerDocument>('GET', `/items/${id}`),
 }
