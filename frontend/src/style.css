@@ -302,3 +302,28 @@ button.danger {
 .detail-header h2 {
   margin: 0;
 }
+
+.variant {
+  font-size: 0.8rem;
+  padding: 1px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.variant.indexed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.index-info {
+  margin-top: 12px;
+}
+
+.index-info summary {
+  cursor: pointer;
+}
+
+.index-info ul {
+  margin: 6px 0;
+}

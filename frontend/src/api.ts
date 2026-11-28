@@ -51,8 +51,11 @@ export const api = {
   startRun: (database: Database, scale: number, index: boolean) =>
     request<BenchmarkResult>('POST', '/tests/run', { database, scale, index }),
 
-  /** alle drei dbs mit demselben datensatz, finds + aggregation, ein lauf pro skalierung */
-  startCompare: (scales: number[], index: boolean) =>
+  /**
+   * alle drei dbs mit demselben datensatz, finds + aggregation, ein lauf pro skalierung.
+   * index undefined -> backend führt beide varianten (ohne + mit index) nacheinander aus
+   */
+  startCompare: (scales: number[], index?: boolean) =>
     request<BenchmarkResult[]>('POST', '/tests/compare', { scales, index }),
 
   results: () => request<BenchmarkResult[]>('GET', '/tests/results'),

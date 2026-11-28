@@ -12,8 +12,14 @@ const POLL_MS = 2000
 const mode = ref<'run' | 'compare'>('compare')
 const database = ref<Database>('mongo')
 const selectedScales = ref<number[]>([1000])
-// variantenwahl (mit/ohne index) kommt in einem späteren schritt, bis dahin ohne index
-const index = false
+// testvariante (#14): ohne index, mit index oder beide nacheinander zum direkten vergleich.
+// das backend legt die indexe pro lauf an bzw. entfernt sie (BenchmarkRunner.applyIndex)
+const variant = ref<'without' | 'with' | 'both'>('without')
+const VARIANTS = [
+  { value: 'without', label: 'ohne Index' },
+  { value: 'with', label: 'mit Index' },
+  { value: 'both', label: 'beide (ohne + mit, zum Vergleich)' },
+] as const
 
 const results = ref<BenchmarkResult[]>([])
 const error = ref<string | null>(null)
@@ -54,12 +60,16 @@ async function start() {
   }
   starting.value = true
   try {
+    const indexFlags = variant.value === 'both' ? [false, true] : [variant.value === 'with']
     if (mode.value === 'compare') {
-      await api.startCompare(scales, index)
+      // compare kann beide varianten selbst (index weglassen)
+      await api.startCompare(scales, variant.value === 'both' ? undefined : indexFlags[0])
     } else {
       // backend führt die läufe nacheinander aus (single thread)
       for (const scale of scales) {
-        await api.startRun(database.value, scale, index)
+        for (const index of indexFlags) {
+          await api.startRun(database.value, scale, index)
+        }
       }
     }
     await loadResults()
@@ -123,9 +133,29 @@ onUnmounted(stopPolling)
         </label>
       </fieldset>
 
+      <fieldset>
+        <legend>Variante</legend>
+        <label v-for="v in VARIANTS" :key="v.value">
+          <input v-model="variant" type="radio" :value="v.value" /> {{ v.label }}
+        </label>
+      </fieldset>
+
       <button type="submit" :disabled="starting">{{ starting ? 'Startet …' : 'Test starten' }}</button>
       <span v-if="running" class="hint">läuft … (Ergebnisse aktualisieren sich automatisch)</span>
     </form>
+    <details class="hint index-info">
+      <summary>Welche Felder werden indiziert?</summary>
+      <ul>
+        <li><strong>rel</strong>: <code>customer(address_city)</code>, <code>customer(nickname)</code></li>
+        <li><strong>mongo</strong>: <code>customers.address.city</code>, <code>customers.nickname</code></li>
+        <li>
+          <strong>mongo-ref</strong>: <code>ref_addresses.city</code>, <code>ref_customers.nickname</code>,
+          <code>ref_customers.addressId</code>, <code>ref_order_placements.customerId</code>,
+          <code>ref_billings.customerId</code>
+        </li>
+      </ul>
+      Ohne Index werden diese Indizes vor dem Lauf entfernt (Primärschlüssel / <code>_id</code> bleiben immer).
+    </details>
     <p v-if="error" class="error">{{ error }}</p>
   </section>
 
@@ -138,6 +168,7 @@ onUnmounted(stopPolling)
         <strong>#{{ r.id }}</strong>
         <span>{{ r.type === 'compare' ? 'Vergleich' : r.database }}</span>
         <span>{{ r.scale.toLocaleString('de-AT') }} Datensätze</span>
+        <span :class="['variant', { indexed: r.indexVariant }]">{{ r.indexVariant ? 'mit Index' : 'ohne Index' }}</span>
         <span :class="['status', r.status.toLowerCase()]">{{ r.status }}</span>
         <span v-if="r.type === 'compare' && r.countsMatch !== null" :class="r.countsMatch ? 'ok' : 'error'">
           Ergebnisse {{ r.countsMatch ? 'gleich' : 'unterschiedlich' }}

@@ -3,6 +3,17 @@
 Vue 3 + TypeScript + Vite. Spricht die bestehende Backend-API an (#18):
 `/tests/run`, `/tests/compare`, `/tests/results` (Benchmark) und `/items` (MongoDB-Daten).
 
+## Funktionen
+
+- **Tests** (Tab „Tests“): Vergleich aller drei Datenbanken (`/tests/compare`) oder eine einzelne
+  Datenbank mit allen Operationen (`/tests/run`), Skalierungen 100 – 100.000, Variante ohne/mit
+  Index oder beide (#14). Läufe laufen asynchron im Backend, die Seite aktualisiert sich bis alle
+  fertig sind. Laufzeiten pro Operation und Datenbank, schnellster Wert markiert.
+- **Daten** (Tab „Daten (MongoDB)“): Dokumente der Collection `customers` als Tabelle,
+  komplettes eingebettetes Dokument als JSON.
+- **CRUD**: Insert, Read (Liste / per `_id`), Update, Delete über `/items`, jeweils mit der im
+  Browser gemessenen Dauer. Update ersetzt das ganze Dokument, Billings und Bestellungen bleiben erhalten.
+
 ## Starten
 
 Voraussetzung: Backend läuft auf `http://localhost:8080`, z. B.
