@@ -13,10 +13,13 @@ Vue 3 + TypeScript + Vite. Spricht die bestehende Backend-API an (#18):
   Aufwärmläufe + Wiederholungen, Statistik (Mittelwert, Median, Min, Max, Std.-Abw.) und CSV-Download.
   Nur verfügbar, wenn das Backend im Container läuft (dort ist `APP_TESTDATA_ENDPOINT_ENABLED=true`).
   Die Zeile `insertBatch` im Query-Benchmark ist **nicht** diese Messung.
-- **Daten** (Tab „Daten (MongoDB)“): Dokumente der Collection `customers` als Tabelle,
-  komplettes eingebettetes Dokument als JSON.
-- **CRUD**: Insert, Read (Liste / per `_id`), Update, Delete über `/items`, jeweils mit der im
-  Browser gemessenen Dauer. Update ersetzt das ganze Dokument, Billings und Bestellungen bleiben erhalten.
+- **Daten** (Tab „Daten“): umschaltbar zwischen **MongoDB** (`/items`, Collection `customers`, komplettes
+  eingebettetes Dokument als JSON) und **PostgreSQL** (`/api/v1.0.0/customers`, Tabelle `customer` inkl.
+  Anzahl Billings/Bestellungen). Gleiche Spalten auf beiden Seiten.
+- **CRUD**: Insert, Read (Liste / per ID), Update, Delete auf der gewählten Datenbank, jeweils mit der im
+  Browser gemessenen Dauer. Schreibende PostgreSQL-Aufrufe brauchen einen Login; das Frontend meldet sich
+  dafür automatisch mit dem Testbenutzer `admin/admin` an. Kunden mit Bestellungen lassen sich in
+  PostgreSQL nicht löschen (Fremdschlüssel, HTTP 409).
 
 ## Starten
 

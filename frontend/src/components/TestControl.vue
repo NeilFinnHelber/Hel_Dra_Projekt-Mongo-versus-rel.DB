@@ -18,7 +18,7 @@ const variant = ref<'without' | 'with' | 'both'>('without')
 const VARIANTS = [
   { value: 'without', label: 'ohne Index' },
   { value: 'with', label: 'mit Index' },
-  { value: 'both', label: 'beide (ohne + mit, zum Vergleich)' },
+  { value: 'both', label: 'beide' },
 ] as const
 
 const results = ref<BenchmarkResult[]>([])
@@ -111,34 +111,30 @@ onUnmounted(stopPolling)
 
 <template>
   <section class="card">
-    <h2>Query-Benchmark: Finds, Updates, Delete, Aggregation</h2>
-    <p class="hint">
-      Bestehender Benchmark (<code>/tests/run</code>, <code>/tests/compare</code>). Er fügt vorher einen eigenen,
-      synthetischen Datensatz ein; die Zeile <code>insertBatch</code> ist deshalb <strong>nicht</strong> die
-      INSERT-Messung aus #8 – die steht unten im Insert-Benchmark.
-    </p>
+    <h2>Query-Benchmark</h2>
+    <p class="hint">Finds, Updates, Delete und Aggregation. Die Insert-Messung steht unten im Insert-Benchmark.</p>
     <form class="controls" @submit.prevent="start">
-      <fieldset>
+      <fieldset class="chips">
         <legend>Art</legend>
-        <label><input v-model="mode" type="radio" value="compare" /> Vergleich (rel, mongo, mongo-ref)</label>
-        <label><input v-model="mode" type="radio" value="run" /> Einzelne Datenbank, alle Operationen</label>
+        <label><input v-model="mode" type="radio" value="compare" /> Vergleich aller Datenbanken</label>
+        <label><input v-model="mode" type="radio" value="run" /> Einzelne Datenbank (inkl. Update/Delete)</label>
       </fieldset>
 
-      <fieldset v-if="mode === 'run'">
+      <fieldset v-if="mode === 'run'" class="chips">
         <legend>Datenbank</legend>
         <label v-for="db in DATABASES" :key="db">
           <input v-model="database" type="radio" :value="db" /> {{ db }}
         </label>
       </fieldset>
 
-      <fieldset>
+      <fieldset class="chips">
         <legend>Skalierung</legend>
         <label v-for="s in SCALES" :key="s">
           <input v-model="selectedScales" type="checkbox" :value="s" /> {{ s.toLocaleString('de-AT') }}
         </label>
       </fieldset>
 
-      <fieldset>
+      <fieldset class="chips">
         <legend>Variante</legend>
         <label v-for="v in VARIANTS" :key="v.value">
           <input v-model="variant" type="radio" :value="v.value" /> {{ v.label }}
@@ -146,7 +142,7 @@ onUnmounted(stopPolling)
       </fieldset>
 
       <button type="submit" :disabled="starting">{{ starting ? 'Startet …' : 'Test starten' }}</button>
-      <span v-if="running" class="hint">läuft … (Ergebnisse aktualisieren sich automatisch)</span>
+      <span v-if="running" class="hint running-hint">läuft …</span>
     </form>
     <details class="hint index-info">
       <summary>Welche Felder werden indiziert?</summary>
@@ -159,34 +155,37 @@ onUnmounted(stopPolling)
           <code>ref_billings.customerId</code>
         </li>
       </ul>
-      Ohne Index werden diese Indizes vor dem Lauf entfernt (Primärschlüssel / <code>_id</code> bleiben immer).
     </details>
     <p v-if="error" class="error">{{ error }}</p>
   </section>
 
   <section class="card">
     <h2>Laufzeiten (Query-Benchmark)</h2>
-    <p v-if="newestFirst.length === 0" class="hint">Noch keine Läufe seit dem Start des Backends.</p>
+    <p v-if="newestFirst.length === 0" class="hint empty">Noch keine Läufe.</p>
 
-    <article v-for="r in newestFirst" :key="r.id" class="result">
-      <header>
-        <strong>#{{ r.id }}</strong>
-        <span>{{ r.type === 'compare' ? 'Vergleich' : r.database }}</span>
+    <!-- neuester lauf offen, ältere zugeklappt (klick auf die kopfzeile öffnet/schließt) -->
+    <details v-for="(r, i) in newestFirst" :key="r.id" class="result" :open="i === 0">
+      <summary>
+        <strong>Lauf {{ r.id }}</strong>
+        <span class="result-title" :data-db="r.type === 'compare' ? undefined : r.database">{{
+          r.type === 'compare' ? 'Vergleich' : r.database
+        }}</span>
         <span>{{ r.scale.toLocaleString('de-AT') }} Datensätze</span>
         <span :class="['variant', { indexed: r.indexVariant }]">{{ r.indexVariant ? 'mit Index' : 'ohne Index' }}</span>
         <span :class="['status', r.status.toLowerCase()]">{{ r.status }}</span>
         <span v-if="r.type === 'compare' && r.countsMatch !== null" :class="r.countsMatch ? 'ok' : 'error'">
           Ergebnisse {{ r.countsMatch ? 'gleich' : 'unterschiedlich' }}
         </span>
-      </header>
+      </summary>
 
       <p v-if="r.error" class="error">{{ r.error }}</p>
 
-      <table v-if="Object.keys(r.durationsMs).length > 0">
+      <div v-if="Object.keys(r.durationsMs).length > 0" class="table-wrap">
+      <table>
         <thead>
           <tr>
             <th>Operation</th>
-            <th v-for="db in table(r).columns" :key="db" class="num">{{ db }} (ms)</th>
+            <th v-for="db in table(r).columns" :key="db" class="num" :data-db="db">{{ db }} (ms)</th>
           </tr>
         </thead>
         <tbody>
@@ -198,6 +197,7 @@ onUnmounted(stopPolling)
           </tr>
         </tbody>
       </table>
-    </article>
+      </div>
+    </details>
   </section>
 </template>

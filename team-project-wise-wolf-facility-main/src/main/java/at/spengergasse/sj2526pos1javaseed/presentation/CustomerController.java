@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
+import java.util.Map;
 import java.util.NoSuchElementException;
 
 import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.linkTo;
@@ -51,7 +52,7 @@ public class CustomerController {
     public ResponseEntity<EntityModel<CustomerDTO>> getCustomer(@PathVariable Long customerId) {
         try {
             Customer customer = customerService.getById(new UserId(customerId));
-            CustomerDTO dto = CustomerDTO.from(customer);
+            CustomerDTO dto = withCounts(customer, customerService.countRelations(java.util.List.of(customerId)));
             EntityModel<CustomerDTO> entityModel = EntityModel.of(dto,
                     linkTo(methodOn(CustomerController.class).getCustomer(customerId)).withSelfRel(),
                     linkTo(methodOn(CustomerController.class).getAllCustomers(null)).withRel("customers")
@@ -65,7 +66,10 @@ public class CustomerController {
     @Operation(summary = "Get all customers", description = "Get all customers operation")
     @GetMapping
     public ResponseEntity<PagedModel<EntityModel<CustomerDTO>>> getAllCustomers(Pageable pageable) {
-        Page<CustomerDTO> page = customerService.getAll(pageable).map(CustomerDTO::from);
+        Page<Customer> customers = customerService.getAll(pageable);
+        Map<Long, long[]> counts = customerService.countRelations(
+                customers.getContent().stream().map(c -> c.getId().getId()).toList());
+        Page<CustomerDTO> page = customers.map(c -> withCounts(c, counts));
         PagedModel<EntityModel<CustomerDTO>> pagedModel = pagedResourcesAssembler.toModel(page,
                 dto -> EntityModel.of(dto,
                         linkTo(methodOn(CustomerController.class).getCustomer(dto.id())).withSelfRel()
@@ -83,6 +87,13 @@ public class CustomerController {
             customer.setFirstName(cmd.firstName());
             customer.setLastName(cmd.lastName());
             if (cmd.email() != null) customer.setEmail(cmd.email());
+            // optionale felder nur übernehmen, wenn mitgeschickt
+            if (cmd.nickname() != null && !cmd.nickname().isBlank()) customer.setNickname(cmd.nickname());
+            if (cmd.permission() != null) customer.setPermission(cmd.permission());
+            if (cmd.hasAddress()) {
+                customer.setAddress(new at.spengergasse.sj2526pos1javaseed.Domain.Address(
+                        cmd.street(), cmd.city(), cmd.zipCode(), cmd.country()));
+            }
             customerService.updateCustomer(customer);
             CustomerDTO dto = CustomerDTO.from(customer);
             EntityModel<CustomerDTO> entityModel = EntityModel.of(dto,
@@ -97,7 +108,18 @@ public class CustomerController {
     @Operation(summary = "Delete customer", description = "Delete customer operation")
     @DeleteMapping("/{customerId}")
     public ResponseEntity<Void> deleteCustomer(@PathVariable Long customerId) {
-        customerService.deleteCustomer(new UserId(customerId));
+        try {
+            customerService.deleteCustomer(new UserId(customerId));
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            // kunde hat noch bestellungen (fremdschlüssel) -> 409 statt 500
+            return ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT).build();
+        }
         return ResponseEntity.noContent().build();
+    }
+
+    /** dto inkl. anzahl billings / bestellungen aus countRelations */
+    private static CustomerDTO withCounts(Customer customer, Map<Long, long[]> counts) {
+        long[] c = counts == null ? null : counts.get(customer.getId().getId());
+        return CustomerDTO.from(customer, c != null ? c[0] : 0L, c != null ? c[1] : 0L);
     }
 }

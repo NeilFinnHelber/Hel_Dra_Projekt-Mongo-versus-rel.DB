@@ -11,10 +11,13 @@ watch(tab, (t) => history.replaceState(null, '', t === 'data' ? '#data' : locati
 
 <template>
   <header class="page-header">
-    <h1>Videothek – PostgreSQL vs. MongoDB</h1>
+    <div class="brand">
+      <span class="logo" aria-hidden="true">DB</span>
+      <h1>Videothek – PostgreSQL vs. MongoDB</h1>
+    </div>
     <nav class="tabs">
       <button type="button" :class="{ active: tab === 'tests' }" @click="tab = 'tests'">Tests</button>
-      <button type="button" :class="{ active: tab === 'data' }" @click="tab = 'data'">Daten (MongoDB)</button>
+      <button type="button" :class="{ active: tab === 'data' }" @click="tab = 'data'">Daten</button>
     </nav>
   </header>
   <!-- v-show statt v-if: laufende tests pollen weiter, wenn man den tab wechselt -->

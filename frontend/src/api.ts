@@ -125,6 +125,90 @@ export const api = {
   deleteItem: (id: number) => request<void>('DELETE', `/items/${id}`),
 }
 
+// ---------- postgresql: kunden über die bestehende rest api ----------
+
+/** kunde aus /api/v1.0.0/customers (postgresql, tabelle customer + anzahl billings/bestellungen) */
+export interface RelCustomer {
+  id: number
+  firstName: string
+  lastName: string
+  email: string
+  nickname: string
+  permission: string | null
+  street: string | null
+  city: string | null
+  zipCode: string | null
+  country: string | null
+  billingCount: number | null
+  orderCount: number | null
+}
+
+/** felder für insert / update */
+export type RelCustomerInput = Omit<RelCustomer, 'id' | 'billingCount' | 'orderCount'>
+
+const CUSTOMERS = '/api/v1.0.0/customers'
+
+/** hateoas links für die anzeige entfernen */
+function withoutLinks(c: RelCustomer & { _links?: unknown }): RelCustomer {
+  const { _links, ...rest } = c
+  void _links
+  return rest
+}
+
+// schreibende aufrufe brauchen einen login (admin/employee). das backend nutzt form-login mit
+// session cookie; die testbenutzer sind in config/SecurityConfig fest hinterlegt.
+let loggedIn = false
+
+async function login() {
+  await fetch('/login', {
+    method: 'POST',
+    body: new URLSearchParams({ username: 'admin', password: 'admin' }),
+    redirect: 'manual',
+  })
+  loggedIn = true
+}
+
+/** wie request(), aber mit login. nicht angemeldet = redirect auf /login -> einmal anmelden und wiederholen */
+async function authed<T>(method: string, path: string, body?: unknown): Promise<T> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!loggedIn) {
+      await login()
+    }
+    const res = await fetch(path, {
+      method,
+      redirect: 'manual',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    if (res.type === 'opaqueredirect') {
+      loggedIn = false
+      continue
+    }
+    if (!res.ok) {
+      throw new Error(`${method} ${path}: HTTP ${res.status} ${await res.text()}`)
+    }
+    return (res.status === 204 ? undefined : await res.json()) as T
+  }
+  throw new Error('Anmeldung am Backend fehlgeschlagen.')
+}
+
+export const relApi = {
+  customers: async (limit: number) => {
+    const page = await request<{ _embedded?: { customerDTOList: RelCustomer[] } }>(
+      'GET',
+      `${CUSTOMERS}?size=${limit}&sort=id`,
+    )
+    return (page._embedded?.customerDTOList ?? []).map(withoutLinks)
+  },
+  customer: async (id: number) => withoutLinks(await request<RelCustomer>('GET', `${CUSTOMERS}/${id}`)),
+  create: async (c: RelCustomerInput) => withoutLinks(await authed<RelCustomer>('POST', CUSTOMERS, c)),
+  /** PATCH ändert nur die kundenzeile, billings und bestellungen bleiben unberührt */
+  update: async (id: number, c: RelCustomerInput) =>
+    withoutLinks(await authed<RelCustomer>('PATCH', `${CUSTOMERS}/${id}`, c)),
+  /** HTTP 409 = kunde hat noch bestellungen (fremdschlüssel) */
+  remove: (id: number) => authed<void>('DELETE', `${CUSTOMERS}/${id}`),
+}
+
 /** führt einen api aufruf aus und misst die dauer im browser (round trip inkl. http) */
 export async function timed<T>(call: () => Promise<T>): Promise<{ value: T; ms: number }> {
   const t0 = performance.now()

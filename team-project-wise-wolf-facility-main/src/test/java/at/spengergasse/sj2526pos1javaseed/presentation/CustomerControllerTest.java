@@ -154,4 +154,35 @@ public class CustomerControllerTest {
 
         verify(customerService, times(1)).deleteCustomer(new UserId(1L));
     }
+
+    @Test
+    void getCustomer_returns_address_permission_and_counts() throws Exception {
+        Customer customer = Customer.builder()
+                .id(new UserId(1L))
+                .firstName("John")
+                .lastName("Doe")
+                .permission(at.spengergasse.sj2526pos1javaseed.Domain.Permission.Employee)
+                .address(new at.spengergasse.sj2526pos1javaseed.Domain.Address("Gasse 1", "Wien", "1010", "Austria"))
+                .build();
+
+        when(customerService.getById(new UserId(1L))).thenReturn(customer);
+        when(customerService.countRelations(List.of(1L))).thenReturn(java.util.Map.of(1L, new long[]{2, 3}));
+
+        this.mockMvc.perform(get("/api/v1.0.0/customers/1")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.permission").value("Employee"))
+                .andExpect(jsonPath("$.city").value("Wien"))
+                .andExpect(jsonPath("$.billingCount").value(2))
+                .andExpect(jsonPath("$.orderCount").value(3));
+    }
+
+    @Test
+    void deleteCustomer_with_orders_returns_conflict() throws Exception {
+        doThrow(new org.springframework.dao.DataIntegrityViolationException("fk"))
+                .when(customerService).deleteCustomer(new UserId(1L));
+
+        this.mockMvc.perform(delete("/api/v1.0.0/customers/1"))
+                .andExpect(status().isConflict());
+    }
 }

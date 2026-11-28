@@ -13,6 +13,9 @@ export default defineConfig({
     proxy: {
       '/tests': target,
       '/items': target,
+      // postgresql kunden (rest api) + login für schreibende aufrufe
+      '/api': target,
+      '/login': target,
     },
   },
 })

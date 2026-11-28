@@ -80,7 +80,7 @@ async function start() {
     return
   }
   const total = databases.value.length * scales.value.length * (warmups.value + repetitions.value)
-  if (!confirm(`Insert-Benchmark mit ${total} Messungen starten? Die gewählten Datenbanken werden dabei geleert.`)) {
+  if (!confirm(`${total} Messungen starten? Die gewählten Datenbanken werden geleert.`)) {
     return
   }
   starting.value = true
@@ -119,32 +119,25 @@ onUnmounted(() => window.clearInterval(timer))
 
 <template>
   <section class="card">
-    <h2>Insert-Benchmark (#8)</h2>
-    <p class="hint">
-      Kompletter Datensatz aus dem Testdatengenerator in eine <strong>leere</strong> Datenbank, mit Aufwärmläufen und
-      Wiederholungen. Gemessen wird im Backend; das sind die INSERT-Zahlen für die Auswertung (wie
-      <code>MODE=insert</code> in k6). Nicht gleichzeitig mit dem Query-Benchmark starten – beide arbeiten auf
-      denselben Datenbanken.
-    </p>
+    <h2>Insert-Benchmark</h2>
+    <p class="hint">Fügt den Testdatensatz mehrmals in eine leere Datenbank ein und wertet die Zeiten aus.</p>
 
     <p v-if="available === false" class="error">
-      Der Endpoint <code>/tests/insert</code> ist nicht erreichbar. Er ist nur im App-Container aktiv:
-      <code>docker compose up -d</code> im Backend-Ordner (aus der IDE gestartet bleibt er aus, weil die Zeiten dort
-      durch die Docker-Port-Weiterleitung verfälscht wären).
+      Nicht verfügbar – Backend mit <code>docker compose up -d</code> starten.
     </p>
 
     <form v-if="available" class="controls" @submit.prevent="start">
-      <fieldset>
+      <fieldset class="chips">
         <legend>Datenbanken</legend>
         <label v-for="db in DATABASES" :key="db"><input v-model="databases" type="checkbox" :value="db" /> {{ db }}</label>
       </fieldset>
-      <fieldset>
+      <fieldset class="chips">
         <legend>Skalierung</legend>
         <label v-for="s in SCALES" :key="s">
           <input v-model="scales" type="checkbox" :value="s" /> {{ s.toLocaleString('de-AT') }}
         </label>
       </fieldset>
-      <fieldset>
+      <fieldset class="stack">
         <legend>Läufe</legend>
         <label>Wiederholungen <input v-model.number="repetitions" type="number" min="1" max="20" /></label>
         <label>Aufwärmläufe <input v-model.number="warmups" type="number" min="0" max="3" /></label>
@@ -157,11 +150,11 @@ onUnmounted(() => window.clearInterval(timer))
 
     <article v-if="report" class="result">
       <header>
-        <strong>#{{ report.id }}</strong>
-        <span>{{ report.config.databases.join(', ') }}</span>
-        <span>{{ report.config.warmups }} + {{ report.config.repetitions }} Läufe</span>
+        <strong>Lauf {{ report.id }}</strong>
+        <span class="result-title">{{ report.config.databases.join(', ') }}</span>
+        <span>{{ report.config.repetitions }} Wiederholungen</span>
         <span :class="['status', report.status.toLowerCase()]">{{ report.status }}</span>
-        <span v-if="running" class="hint">{{ report.completedSteps }} / {{ report.totalSteps }} Messungen</span>
+        <span v-if="running" class="hint running-hint">{{ report.completedSteps }} / {{ report.totalSteps }} Messungen</span>
         <span v-else class="downloads">
           <a :href="`/tests/insert/${report.id}/summary.csv`" download>summary.csv</a>
           <a :href="`/tests/insert/${report.id}/measurements.csv`" download>measurements.csv</a>
@@ -171,7 +164,8 @@ onUnmounted(() => window.clearInterval(timer))
       <progress v-if="running" :value="report.completedSteps" :max="report.totalSteps"></progress>
       <p v-if="report.error" class="error">{{ report.error }}</p>
 
-      <table v-if="rows.length > 0">
+      <div v-if="rows.length > 0" class="table-wrap">
+      <table>
         <thead>
           <tr>
             <th class="num">Datensätze</th>
@@ -188,7 +182,7 @@ onUnmounted(() => window.clearInterval(timer))
         <tbody>
           <tr v-for="s in rows" :key="`${s.scale}-${s.database}`">
             <td class="num">{{ s.scale.toLocaleString('de-AT') }}</td>
-            <td>{{ s.database }}</td>
+            <td><span class="db-tag" :data-db="s.database">{{ s.database }}</span></td>
             <td class="num">{{ s.n }}</td>
             <td :class="['num', { fastest: s.fastest }]">{{ fmt(s.meanMs) }}</td>
             <td class="num">{{ fmt(s.medianMs) }}</td>
@@ -199,13 +193,7 @@ onUnmounted(() => window.clearInterval(timer))
           </tr>
         </tbody>
       </table>
-      <p v-if="!running && report.environment.postgresSynchronousCommit" class="hint">
-        PostgreSQL <code>synchronous_commit={{ report.environment.postgresSynchronousCommit }}</code> (wartet auf
-        fsync), MongoDB {{ report.environment.mongoTopology ?? '' }} mit Default-Write-Concern{{
-          report.environment.mongoTopology === 'standalone' ? ' (w:1, wartet nicht aufs Journal)' : ''
-        }}
-        – siehe <code>docs/write-benchmark.md</code>.
-      </p>
+      </div>
     </article>
   </section>
 </template>
