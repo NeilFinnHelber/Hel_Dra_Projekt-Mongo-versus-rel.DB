@@ -238,3 +238,67 @@ tr.selected td {
   overflow: auto;
   font-size: 0.82rem;
 }
+
+button.secondary {
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+button.danger {
+  background: var(--error);
+}
+
+.form-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.form-panel {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 16px;
+  margin: 12px 0;
+  background: var(--bg);
+}
+
+.form-panel h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.item-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px 16px;
+  margin-top: 8px;
+}
+
+.item-form label {
+  display: grid;
+  gap: 2px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.item-form input,
+.item-form select {
+  margin-left: 0;
+}
+
+.item-form .form-actions {
+  grid-column: 1 / -1;
+}
+
+.detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.detail-header h2 {
+  margin: 0;
+}

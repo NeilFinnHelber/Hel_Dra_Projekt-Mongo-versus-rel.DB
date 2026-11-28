@@ -61,4 +61,19 @@ export const api = {
   items: (limit: number) => request<CustomerDocument[]>('GET', `/items?limit=${limit}`),
 
   item: (id: number) => request<CustomerDocument>('GET', `/items/${id}`),
+
+  /** insert, ohne _id vergibt das backend die nächste freie id */
+  createItem: (doc: Omit<CustomerDocument, '_id'>) => request<CustomerDocument>('POST', '/items', doc),
+
+  /** ersetzt das komplette dokument (eingebettete teile mitschicken, sonst sind sie weg) */
+  updateItem: (doc: CustomerDocument) => request<CustomerDocument>('PUT', `/items/${doc._id}`, doc),
+
+  deleteItem: (id: number) => request<void>('DELETE', `/items/${id}`),
+}
+
+/** führt einen api aufruf aus und misst die dauer im browser (round trip inkl. http) */
+export async function timed<T>(call: () => Promise<T>): Promise<{ value: T; ms: number }> {
+  const t0 = performance.now()
+  const value = await call()
+  return { value, ms: Math.round(performance.now() - t0) }
 }
