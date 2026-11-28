@@ -3,22 +3,23 @@ import { onMounted, ref } from 'vue'
 import { api, DATABASE_LABELS, type Database, type Operation } from '../api'
 import { useRuns } from '../runs'
 
-// write benchmark über /tests/write: insert, update mit/ohne filter, delete mit filter.
+// eine karte des write benchmarks (/tests/write). App.vue nutzt sie dreimal: insert, update, delete.
 // vor jeder messung wird die db geleert und neu befüllt, damit sich die tests nicht stören.
 // die läufe zeigt RunHistory.
+
+const props = defineProps<{
+  title: string
+  hint: string
+  /** operationen dieser karte; bei mehreren erscheint eine auswahl */
+  operations: { value: Operation; label: string }[]
+}>()
 
 // mongo-schema = gleiche collection mit json-schema validator -> laufzeitvergleich mit/ohne schema
 const DATABASES: Database[] = ['rel', 'mongo', 'mongo-schema', 'mongo-ref']
 const SCALES = [100, 1000, 10000, 100000]
-const OPERATIONS: { value: Operation; label: string }[] = [
-  { value: 'insert', label: 'Insert' },
-  { value: 'update-filter', label: 'Update mit Filter' },
-  { value: 'update-all', label: 'Update ohne Filter' },
-  { value: 'delete-filter', label: 'Delete mit Filter' },
-]
 
 const available = ref<boolean | null>(null)
-const operations = ref<Operation[]>(OPERATIONS.map((o) => o.value))
+const operations = ref<Operation[]>(props.operations.map((o) => o.value))
 const databases = ref<Database[]>(['rel', 'mongo', 'mongo-ref'])
 const scales = ref<number[]>([100, 1000])
 const repetitions = ref(5)
@@ -63,20 +64,17 @@ onMounted(async () => {
 
 <template>
   <section class="card">
-    <h2>Write-Benchmark</h2>
-    <p class="hint">
-      Insert, Update und Delete mit Wiederholungen. Vor jeder Messung werden die Daten neu eingefügt; gefiltert wird
-      nach der häufigsten Stadt.
-    </p>
+    <h2>{{ title }}</h2>
+    <p class="hint">{{ hint }}</p>
 
     <p v-if="available === false" class="error">
       Nicht verfügbar – Backend mit <code>docker compose up -d</code> starten.
     </p>
 
     <form v-if="available" class="controls" @submit.prevent="start">
-      <fieldset class="chips">
-        <legend>Operationen</legend>
-        <label v-for="o in OPERATIONS" :key="o.value">
+      <fieldset v-if="props.operations.length > 1" class="chips">
+        <legend>Variante</legend>
+        <label v-for="o in props.operations" :key="o.value">
           <input v-model="operations" type="checkbox" :value="o.value" /> {{ o.label }}
         </label>
       </fieldset>
@@ -98,7 +96,7 @@ onMounted(async () => {
         <label>Aufwärmläufe <input v-model.number="warmups" type="number" min="0" max="3" /></label>
       </fieldset>
       <button type="submit" :disabled="starting || running">
-        {{ running ? 'Läuft …' : starting ? 'Startet …' : 'Write-Benchmark starten' }}
+        {{ running ? 'Läuft …' : starting ? 'Startet …' : `${title} starten` }}
       </button>
     </form>
     <p v-if="error" class="error">{{ error }}</p>

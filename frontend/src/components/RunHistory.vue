@@ -77,6 +77,14 @@ function writeRows(r: WriteReport) {
   }))
 }
 
+/** typ-label: Insert / Update / Delete, gemischte läufe (z. b. aus k6 MODE=write) als Write */
+function writeKind(ops: Operation[]) {
+  if (ops.every((o) => o === 'insert')) return 'Insert'
+  if (ops.every((o) => o.startsWith('update'))) return 'Update'
+  if (ops.every((o) => o.startsWith('delete'))) return 'Delete'
+  return 'Write'
+}
+
 function fmt(ms: number) {
   return ms.toLocaleString('de-AT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 }
@@ -145,7 +153,7 @@ onMounted(refresh)
       <!-- ---------- write-benchmark ---------- -->
       <template v-else-if="entry.kind === 'write'">
         <summary>
-          <span class="kind write">Write</span>
+          <span class="kind write">{{ writeKind(entry.run.config.operations) }}</span>
           <strong>Lauf {{ entry.run.id }}</strong>
           <span class="result-title">{{ entry.run.config.operations.map((o) => OPERATION_LABELS[o]).join(', ') }}</span>
           <span>{{ entry.run.config.databases.map((d) => DATABASE_LABELS[d]).join(', ') }}</span>

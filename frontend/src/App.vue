@@ -24,7 +24,24 @@ watch(tab, (t) => history.replaceState(null, '', t === 'data' ? '#data' : locati
   <!-- v-show statt v-if: laufende tests pollen weiter, wenn man den tab wechselt -->
   <main v-show="tab === 'tests'">
     <TestControl />
-    <WriteBenchmark />
+    <WriteBenchmark
+      title="Insert-Benchmark"
+      hint="Fügt den kompletten Testdatensatz mehrmals in eine leere Datenbank ein."
+      :operations="[{ value: 'insert', label: 'Insert' }]"
+    />
+    <WriteBenchmark
+      title="Update-Benchmark"
+      hint="Ändert den Nachnamen – nur für Kunden der häufigsten Stadt oder für alle. Vor jeder Messung werden die Daten neu eingefügt."
+      :operations="[
+        { value: 'update-filter', label: 'mit Filter' },
+        { value: 'update-all', label: 'ohne Filter' },
+      ]"
+    />
+    <WriteBenchmark
+      title="Delete-Benchmark"
+      hint="Löscht die Kunden der häufigsten Stadt samt Bestellungen. Vor jeder Messung werden die Daten neu eingefügt."
+      :operations="[{ value: 'delete-filter', label: 'mit Filter' }]"
+    />
     <SchemaValidation />
     <RunHistory />
   </main>
