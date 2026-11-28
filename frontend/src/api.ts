@@ -1,0 +1,46 @@
+// dünner client für die bestehende backend api (#18)
+// pfade sind relativ, der vite dev server leitet /tests und /items ans backend weiter
+
+export type Database = 'rel' | 'mongo' | 'mongo-ref'
+
+/** BenchmarkResult aus GET /tests/results (BenchmarkRunner) */
+export interface BenchmarkResult {
+  id: number
+  type: 'run' | 'compare'
+  database: string
+  scale: number
+  indexVariant: boolean
+  status: 'RUNNING' | 'FINISHED' | 'FAILED'
+  startedAt: string
+  finishedAt: string | null
+  error: string | null
+  insertedCount: number
+  /** operation -> ms, bei compare mit prefix: "rel.findAllMs", "mongo.findAllMs", ... */
+  durationsMs: Record<string, number>
+  variantMatches: Record<string, boolean>
+  countsMatch: boolean | null
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) {
+    throw new Error(`${method} ${path}: HTTP ${res.status} ${await res.text()}`)
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+export const api = {
+  /** ein db, alle operationen (insert, 4 finds, 2 updates, delete) */
+  startRun: (database: Database, scale: number, index: boolean) =>
+    request<BenchmarkResult>('POST', '/tests/run', { database, scale, index }),
+
+  /** alle drei dbs mit demselben datensatz, finds + aggregation, ein lauf pro skalierung */
+  startCompare: (scales: number[], index: boolean) =>
+    request<BenchmarkResult[]>('POST', '/tests/compare', { scales, index }),
+
+  results: () => request<BenchmarkResult[]>('GET', '/tests/results'),
+}
