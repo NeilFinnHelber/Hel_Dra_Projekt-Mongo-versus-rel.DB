@@ -1,4 +1,7 @@
-package at.spengergasse.sj2526pos1javaseed.testdata;
+package at.spengergasse.sj2526pos1javaseed.presentation;
+
+import at.spengergasse.sj2526pos1javaseed.testdata.TestDataGenerator;
+import at.spengergasse.sj2526pos1javaseed.testdata.TestDataService;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;

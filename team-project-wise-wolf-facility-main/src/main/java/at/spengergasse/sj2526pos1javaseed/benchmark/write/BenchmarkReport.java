@@ -52,9 +52,10 @@ public class BenchmarkReport {
 
     void setEnvironment(Map<String, String> environment) { this.environment = Map.copyOf(environment); }
 
-    void add(BenchmarkMeasurement measurement) { measurements.add(measurement); }
+    // add/finish: vom InsertBenchmark genutzt, public für den controller-test in presentation
+    public void add(BenchmarkMeasurement measurement) { measurements.add(measurement); }
 
-    void finish() {
+    public void finish() {
         this.summaries = BenchmarkSummary.of(measurements);
         this.finishedAt = Instant.now();
         this.status = Status.FINISHED;

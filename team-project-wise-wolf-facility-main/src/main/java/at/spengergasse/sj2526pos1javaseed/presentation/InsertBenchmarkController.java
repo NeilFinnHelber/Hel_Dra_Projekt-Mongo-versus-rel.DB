@@ -1,4 +1,9 @@
-package at.spengergasse.sj2526pos1javaseed.benchmark.write;
+package at.spengergasse.sj2526pos1javaseed.presentation;
+
+import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkConfig;
+import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkCsv;
+import at.spengergasse.sj2526pos1javaseed.benchmark.write.BenchmarkReport;
+import at.spengergasse.sj2526pos1javaseed.benchmark.write.InsertBenchmark;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
