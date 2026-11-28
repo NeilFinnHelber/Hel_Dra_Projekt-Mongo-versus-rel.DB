@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import DataView from './components/DataView.vue'
 import InsertBenchmark from './components/InsertBenchmark.vue'
+import RunHistory from './components/RunHistory.vue'
 import TestControl from './components/TestControl.vue'
 
 // aktiver tab steht im url hash (#data), damit reload/link den tab behält
@@ -12,7 +13,6 @@ watch(tab, (t) => history.replaceState(null, '', t === 'data' ? '#data' : locati
 <template>
   <header class="page-header">
     <div class="brand">
-      <span class="logo" aria-hidden="true">DB</span>
       <h1>Videothek – PostgreSQL vs. MongoDB</h1>
     </div>
     <nav class="tabs">
@@ -24,6 +24,7 @@ watch(tab, (t) => history.replaceState(null, '', t === 'data' ? '#data' : locati
   <main v-show="tab === 'tests'">
     <TestControl />
     <InsertBenchmark />
+    <RunHistory />
   </main>
   <main v-if="tab === 'data'">
     <DataView />

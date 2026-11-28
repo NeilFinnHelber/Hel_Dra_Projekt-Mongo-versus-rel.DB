@@ -88,6 +88,7 @@ aus der IDE – aus, weil die Zeiten dort durch die Port-Weiterleitung verfälsc
 | Endpoint | Inhalt |
 |----------|--------|
 | `POST /tests/insert` | startet asynchron (202), Antwort = Report mit `id`, Status `RUNNING` |
+| `GET /tests/insert` | alle Läufe seit dem Backend-Start, neueste zuerst (nur im Speicher) |
 | `GET /tests/insert/{id}` | Report: `status`, `completedSteps/totalSteps`, `measurements`, `summaries`, `environment` |
 | `GET /tests/insert/{id}/measurements.csv` | alle Einzelmessungen |
 | `GET /tests/insert/{id}/summary.csv` | Statistik |

@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { api, type BenchmarkResult, type Database } from '../api'
+import { onMounted, ref } from 'vue'
+import { api, type Database } from '../api'
+import { useRuns } from '../runs'
 
-// teststeuerung über den bestehenden BenchmarkRunner (/tests/run, /tests/compare)
-// läufe sind async im backend, hier wird gepollt bis keiner mehr RUNNING ist
+// teststeuerung über den bestehenden BenchmarkRunner (/tests/run, /tests/compare).
+// die läufe selbst zeigt RunHistory (gemeinsame liste aller benchmarks)
 
 const SCALES = [100, 1000, 10000, 100000]
 const DATABASES: Database[] = ['rel', 'mongo', 'mongo-ref']
-const POLL_MS = 2000
 
 const mode = ref<'run' | 'compare'>('compare')
 const database = ref<Database>('mongo')
 const selectedScales = ref<number[]>([1000])
-// testvariante (#14): ohne index, mit index oder beide nacheinander zum direkten vergleich.
+// testvariante: ohne index, mit index oder beide nacheinander zum direkten vergleich.
 // das backend legt die indexe pro lauf an bzw. entfernt sie (BenchmarkRunner.applyIndex)
 const variant = ref<'without' | 'with' | 'both'>('without')
 const VARIANTS = [
@@ -21,36 +21,9 @@ const VARIANTS = [
   { value: 'both', label: 'beide' },
 ] as const
 
-const results = ref<BenchmarkResult[]>([])
+const { queryRunning: running, refresh } = useRuns()
 const error = ref<string | null>(null)
 const starting = ref(false)
-let timer: number | undefined
-
-const running = computed(() => results.value.some((r) => r.status === 'RUNNING'))
-const newestFirst = computed(() => [...results.value].sort((a, b) => b.id - a.id))
-
-async function loadResults() {
-  try {
-    results.value = await api.results()
-    error.value = null
-  } catch (e) {
-    error.value = String(e)
-  }
-  if (!running.value) {
-    stopPolling()
-  }
-}
-
-function startPolling() {
-  if (timer === undefined) {
-    timer = window.setInterval(loadResults, POLL_MS)
-  }
-}
-
-function stopPolling() {
-  window.clearInterval(timer)
-  timer = undefined
-}
 
 async function start() {
   const scales = [...selectedScales.value].sort((a, b) => a - b)
@@ -72,8 +45,8 @@ async function start() {
         }
       }
     }
-    await loadResults()
-    startPolling()
+    error.value = null
+    await refresh()
   } catch (e) {
     error.value = String(e)
   } finally {
@@ -81,38 +54,13 @@ async function start() {
   }
 }
 
-/**
- * durationsMs als tabelle: zeile = operation, spalte = datenbank.
- * compare keys haben einen db prefix ("mongo.findAllMs"), run keys nicht ("findAllMs").
- */
-function table(r: BenchmarkResult) {
-  const columns: string[] = []
-  const rows = new Map<string, Record<string, number>>()
-  for (const [key, ms] of Object.entries(r.durationsMs)) {
-    const m = key.match(/^(rel|mongo-ref|mongo)\.(.+)$/)
-    const db = m ? m[1] : r.database
-    const op = (m ? m[2] : key).replace(/Ms$/, '')
-    if (!columns.includes(db)) columns.push(db)
-    rows.set(op, { ...rows.get(op), [db]: ms })
-  }
-  columns.sort((a, b) => DATABASES.indexOf(a as Database) - DATABASES.indexOf(b as Database))
-  return { columns, rows: [...rows.entries()] }
-}
-
-/** schnellste db in einer zeile hervorheben (nur bei mehreren spalten) */
-function isFastest(values: Record<string, number>, db: string) {
-  const all = Object.values(values)
-  return all.length > 1 && values[db] === Math.min(...all)
-}
-
-onMounted(loadResults)
-onUnmounted(stopPolling)
+onMounted(refresh)
 </script>
 
 <template>
   <section class="card">
     <h2>Query-Benchmark</h2>
-    <p class="hint">Finds, Updates, Delete und Aggregation. Die Insert-Messung steht unten im Insert-Benchmark.</p>
+    <p class="hint">Finds, Updates, Delete und Aggregation. Die Insert-Messung hat einen eigenen Benchmark.</p>
     <form class="controls" @submit.prevent="start">
       <fieldset class="chips">
         <legend>Art</legend>
@@ -157,47 +105,5 @@ onUnmounted(stopPolling)
       </ul>
     </details>
     <p v-if="error" class="error">{{ error }}</p>
-  </section>
-
-  <section class="card">
-    <h2>Laufzeiten (Query-Benchmark)</h2>
-    <p v-if="newestFirst.length === 0" class="hint empty">Noch keine Läufe.</p>
-
-    <!-- neuester lauf offen, ältere zugeklappt (klick auf die kopfzeile öffnet/schließt) -->
-    <details v-for="(r, i) in newestFirst" :key="r.id" class="result" :open="i === 0">
-      <summary>
-        <strong>Lauf {{ r.id }}</strong>
-        <span class="result-title" :data-db="r.type === 'compare' ? undefined : r.database">{{
-          r.type === 'compare' ? 'Vergleich' : r.database
-        }}</span>
-        <span>{{ r.scale.toLocaleString('de-AT') }} Datensätze</span>
-        <span :class="['variant', { indexed: r.indexVariant }]">{{ r.indexVariant ? 'mit Index' : 'ohne Index' }}</span>
-        <span :class="['status', r.status.toLowerCase()]">{{ r.status }}</span>
-        <span v-if="r.type === 'compare' && r.countsMatch !== null" :class="r.countsMatch ? 'ok' : 'error'">
-          Ergebnisse {{ r.countsMatch ? 'gleich' : 'unterschiedlich' }}
-        </span>
-      </summary>
-
-      <p v-if="r.error" class="error">{{ r.error }}</p>
-
-      <div v-if="Object.keys(r.durationsMs).length > 0" class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Operation</th>
-            <th v-for="db in table(r).columns" :key="db" class="num" :data-db="db">{{ db }} (ms)</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="[op, values] in table(r).rows" :key="op">
-            <td>{{ op }}</td>
-            <td v-for="db in table(r).columns" :key="db" :class="['num', { fastest: isFastest(values, db) }]">
-              {{ values[db] ?? '–' }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      </div>
-    </details>
   </section>
 </template>

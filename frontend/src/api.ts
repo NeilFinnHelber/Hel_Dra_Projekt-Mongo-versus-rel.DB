@@ -46,6 +46,7 @@ export interface InsertSummary {
 /** BenchmarkReport aus GET /tests/insert/{id} */
 export interface InsertReport {
   id: number
+  startedAt: string
   status: 'RUNNING' | 'FINISHED' | 'FAILED'
   error: string | null
   config: Required<InsertConfig> & { seed: number; chunkSize: number }
@@ -98,6 +99,9 @@ export const api = {
   startInsert: (config: InsertConfig) => request<InsertReport>('POST', '/tests/insert', config),
 
   insertReport: (id: number) => request<InsertReport>('GET', `/tests/insert/${id}`),
+
+  /** alle insert-läufe seit dem backend start (neueste zuerst) */
+  insertReports: () => request<InsertReport[]>('GET', '/tests/insert'),
 
   /**
    * gibt es /tests/insert? (nur wenn das backend mit app.testdata.endpoint-enabled=true läuft,

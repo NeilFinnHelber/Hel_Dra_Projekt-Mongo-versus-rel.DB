@@ -108,6 +108,13 @@ public class InsertBenchmark {
         return Optional.ofNullable(reports.get(id));
     }
 
+    /** alle läufe seit dem start des backends, neueste zuerst (nur im speicher) */
+    public List<BenchmarkReport> all() {
+        return reports.values().stream()
+                .sorted(java.util.Comparator.comparingLong(BenchmarkReport::getId).reversed())
+                .toList();
+    }
+
     @PreDestroy
     void shutdown() {
         executor.shutdownNow();

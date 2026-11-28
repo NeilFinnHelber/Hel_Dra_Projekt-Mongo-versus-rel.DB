@@ -103,4 +103,15 @@ class InsertBenchmarkControllerTest {
         mockMvc.perform(get("/tests/insert/99")).andExpect(status().isNotFound());
         mockMvc.perform(get("/tests/insert/99/measurements.csv")).andExpect(status().isNotFound());
     }
+
+    @Test
+    void list_returns_all_reports() throws Exception {
+        when(benchmark.all()).thenReturn(List.of(finishedReport()));
+
+        mockMvc.perform(get("/tests/insert"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(3))
+                .andExpect(jsonPath("$[0].status").value("FINISHED"));
+    }
 }
