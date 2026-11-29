@@ -25,7 +25,7 @@ import static org.mockito.Mockito.verify;
  * ablauf vom insert benchmark ohne datenbank: die drei db schritte
  * (prepare/execute/verify) werden überschrieben und nur aufgezeichnet
  */
-class InsertBenchmarkTest {
+class WriteBenchmarkTest {
 
     private TestDataService guard;
 
@@ -34,9 +34,10 @@ class InsertBenchmarkTest {
         guard = mock(TestDataService.class);
     }
 
-    /** InsertBenchmark mit aufgezeichneten statt echten db schritten */
-    class RecordingBenchmark extends InsertBenchmark {
+    /** WriteBenchmark mit aufgezeichneten statt echten db schritten */
+    class RecordingBenchmark extends WriteBenchmark {
         final List<String> calls = new ArrayList<>();
+        final List<String> ops = new ArrayList<>();
         long prepareSleepMs = 0;
         String failOnVerifyDb;
 
@@ -46,8 +47,9 @@ class InsertBenchmarkTest {
                     mock(MongoReferencedRepository.class));
         }
 
-        @Override void prepare(String db, BenchmarkDataset ds) {
+        @Override void prepare(String op, String db, BenchmarkDataset ds) {
             calls.add("prepare:" + db + ":" + ds.scale());
+            ops.add(op);
             try {
                 Thread.sleep(prepareSleepMs);
             } catch (InterruptedException e) {
@@ -55,16 +57,17 @@ class InsertBenchmarkTest {
             }
         }
 
-        @Override long execute(String db, BenchmarkDataset ds) {
+        @Override long execute(String op, String db, BenchmarkDataset ds) {
             calls.add("execute:" + db + ":" + ds.scale());
             return ds.scale();
         }
 
-        @Override void verify(String db, BenchmarkDataset ds) {
+        @Override long verify(String op, String db, BenchmarkDataset ds, long affected) {
             calls.add("verify:" + db + ":" + ds.scale());
             if (db.equals(failOnVerifyDb)) {
                 throw new IllegalStateException("zu wenige datensätze");
             }
+            return "update-filter".equals(op) ? 7 : ds.scale();
         }
 
         @Override Map<String, String> describeEnvironment(BenchmarkConfig config) {
@@ -79,7 +82,7 @@ class InsertBenchmarkTest {
     }
 
     private static BenchmarkConfig config(List<String> dbs, List<Integer> scales, int reps, int warmups) {
-        return new BenchmarkConfig(dbs, scales, reps, warmups, 42L, 1000);
+        return new BenchmarkConfig(null, dbs, scales, reps, warmups, 42L, 1000);
     }
 
     @Test
@@ -175,15 +178,15 @@ class InsertBenchmarkTest {
 
     @Test
     void assert_counts_reports_mismatch() {
-        InsertBenchmark.assertCounts("rel", Map.of("customer", 10L), Map.of("customer", 10L));
+        WriteBenchmark.assertCounts("rel", Map.of("customer", 10L), Map.of("customer", 10L));
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                        InsertBenchmark.assertCounts("rel", Map.of("customer", 10L), Map.of("customer", 9L)))
+                        WriteBenchmark.assertCounts("rel", Map.of("customer", 10L), Map.of("customer", 9L)))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("customer erwartet 10");
     }
 
     @Test
     void rotate_shifts_order() {
-        assertThat(InsertBenchmark.rotate(List.of("a", "b", "c"), 4)).containsExactly("b", "c", "a");
+        assertThat(WriteBenchmark.rotate(List.of("a", "b", "c"), 4)).containsExactly("b", "c", "a");
     }
 
     @Test
@@ -194,5 +197,34 @@ class InsertBenchmarkTest {
 
         assertThat(b.all()).extracting(BenchmarkReport::getId).containsExactly(second.getId(), first.getId());
         b.shutdown();
+    }
+
+    @Test
+    void every_operation_runs_per_scale_with_its_own_prepare() {
+        RecordingBenchmark b = new RecordingBenchmark();
+        BenchmarkReport report = b.runSync(new BenchmarkConfig(List.of("update-filter", "delete-filter"),
+                List.of("rel", "mongo"), List.of(10), 2, 0, 42L, 1000));
+
+        assertThat(report.getStatus()).isEqualTo(BenchmarkReport.Status.FINISHED);
+        // 2 operationen x 2 dbs x 2 wiederholungen, jede messung mit eigenem prepare (neu seeden)
+        assertThat(report.getMeasurements()).hasSize(8);
+        assertThat(b.calls.stream().filter(c -> c.startsWith("prepare:"))).hasSize(8);
+        // operationen nacheinander, nicht vermischt
+        assertThat(b.ops).containsExactly("update-filter", "update-filter", "update-filter", "update-filter",
+                "delete-filter", "delete-filter", "delete-filter", "delete-filter");
+        assertThat(report.getMeasurements()).extracting(BenchmarkMeasurement::operation)
+                .containsExactly("update-filter", "update-filter", "update-filter", "update-filter",
+                        "delete-filter", "delete-filter", "delete-filter", "delete-filter");
+        // betroffene datensätze kommen aus verify
+        assertThat(report.getMeasurements()).filteredOn(m -> m.operation().equals("update-filter"))
+                .allMatch(m -> m.records() == 7);
+        assertThat(report.getSummaries()).hasSize(4);
+    }
+
+    @Test
+    void assert_affected_reports_mismatch() {
+        WriteBenchmark.assertAffected("rel", "update-all", 10, 10);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> WriteBenchmark.assertAffected("mongo", "update-all", 10, 9))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("10 betroffene datensätze erwartet");
     }
 }

@@ -1,9 +1,17 @@
-# Write-Benchmark (INSERT, Issue #8)
+# Write-Benchmark (Insert #8, Update/Delete #10)
 
-Misst, wie lange das Einfügen eines kompletten Datensatzes in eine leere Datenbank dauert –
-für **PostgreSQL** (`rel`), **MongoDB embedded** (`mongo`) und **MongoDB referenziert** (`mongo-ref`),
-jeweils mit 100 / 1.000 / 100.000 Kunden und mehreren Wiederholungen.
-Gestartet wird wie die übrigen Benchmarks über **k6** (`MODE=insert`), gemessen wird in der App.
+Misst die schreibenden Operationen für **PostgreSQL** (`rel`), **MongoDB embedded** (`mongo`) und
+**MongoDB referenziert** (`mongo-ref`), jeweils mit 100 / 1.000 / 100.000 Kunden und mehreren Wiederholungen:
+
+| Operation | Was gemessen wird | betroffene Datensätze |
+|-----------|-------------------|-----------------------|
+| `insert`        | kompletten Datensatz in eine leere DB einfügen | alle Kunden |
+| `update-filter` | Nachname aller Kunden der Filter-Stadt ändern | Kunden der Stadt |
+| `update-all`    | Nachname aller Kunden ändern | alle Kunden |
+| `delete-filter` | Kunden der Filter-Stadt löschen, inkl. Billings, Bestellungen, Placements | Kunden der Stadt |
+
+Filter-Stadt = häufigste Stadt im Datensatz (bei Seed 42: 31 von 100, 346 von 1.000 Kunden).
+Gestartet wird über **k6** (`MODE=insert` bzw. `MODE=write`) oder das Frontend, gemessen wird in der App.
 Code: `src/main/java/at/spengergasse/sj2526pos1javaseed/benchmark/write/`.
 
 ## Ausführen
@@ -32,7 +40,7 @@ Was dabei passiert (`docker-compose.benchmark.yml`):
 2. `benchmark-app` startet: der `app`-Service mit freigeschaltetem Test-Endpoint
    (`APP_TESTDATA_ENDPOINT_ENABLED=true`), ohne Seed und ohne veröffentlichten Port.
 3. Sobald die App bereit ist (Health-Check), läuft k6 im selben Docker-Netzwerk
-   (`grafana/k6:2.4.0`, `MODE=insert` wenn nichts gesetzt ist).
+   (`grafana/k6:2.4.0`, `MODE=insert` wenn nichts gesetzt ist; `MODE=write` für alle Operationen).
 4. Die Ergebnisdateien landen in `./benchmark-results/`.
 
 Danach läuft `benchmark-app` weiter (nur im Docker-Netzwerk erreichbar); weitere Läufe starten
@@ -58,17 +66,18 @@ Nachrichten um ~40 ms – je nach Datenbank unterschiedlich stark (siehe
 
 ## Frontend
 
-Der Insert-Benchmark lässt sich auch im Frontend starten (`frontend/`, Tab „Tests“, Abschnitt
-„Insert-Benchmark (#8)“): Datenbanken, Skalierungen, Wiederholungen und Aufwärmläufe wählen, Fortschritt
-und Statistik ansehen, CSVs herunterladen. Voraussetzung ist das Backend im Container
+Der Write-Benchmark lässt sich auch im Frontend starten (`frontend/`, Tab „Tests“, Karten
+„Insert-“, „Update-“ und „Delete-Benchmark“): Operationen, Datenbanken, Skalierungen, Wiederholungen und Aufwärmläufe wählen;
+Fortschritt, Statistik und CSV-Downloads stehen in der Liste „Laufzeiten“. Voraussetzung ist das Backend im Container
 (`docker compose up -d`), dort ist der Endpoint an. Gemessen wird genauso wie über k6.
 
 ## Parameter
 
 Alle optional; ohne Angabe gelten die Vorgaben aus #8.
 
-| k6 Env-Var    | JSON-Feld (`POST /tests/insert`) | Default               | Bedeutung |
+| k6 Env-Var    | JSON-Feld (`POST /tests/write`)  | Default               | Bedeutung |
 |---------------|----------------------------------|-----------------------|-----------|
+| `OPERATIONS`  | `operations`                     | `insert` (k6 `MODE=write`: alle vier) | Teilmenge von `insert`, `update-filter`, `update-all`, `delete-filter`. |
 | `DATABASES`   | `databases`                      | `rel,mongo,mongo-ref` | Beliebige Teilmenge, einzeln wählbar. |
 | `SCALES`      | `scales`                         | `100,1000,100000`     | Anzahl Kunden pro Datensatz (10 – 100.000). |
 | `REPETITIONS` | `repetitions`                    | `5`                   | Gemessene Wiederholungen pro Kombination (gehen in die Statistik ein). |
@@ -87,11 +96,11 @@ aus der IDE – aus, weil die Zeiten dort durch die Port-Weiterleitung verfälsc
 
 | Endpoint | Inhalt |
 |----------|--------|
-| `POST /tests/insert` | startet asynchron (202), Antwort = Report mit `id`, Status `RUNNING` |
-| `GET /tests/insert` | alle Läufe seit dem Backend-Start, neueste zuerst (nur im Speicher) |
-| `GET /tests/insert/{id}` | Report: `status`, `completedSteps/totalSteps`, `measurements`, `summaries`, `environment` |
-| `GET /tests/insert/{id}/measurements.csv` | alle Einzelmessungen |
-| `GET /tests/insert/{id}/summary.csv` | Statistik |
+| `POST /tests/write` | startet asynchron (202), Antwort = Report mit `id`, Status `RUNNING` |
+| `GET /tests/write` | alle Läufe seit dem Backend-Start, neueste zuerst (nur im Speicher) |
+| `GET /tests/write/{id}` | Report: `status`, `completedSteps/totalSteps`, `measurements`, `summaries`, `environment` |
+| `GET /tests/write/{id}/measurements.csv` | alle Einzelmessungen |
+| `GET /tests/write/{id}/summary.csv` | Statistik |
 
 ## Ablauf
 
@@ -100,11 +109,12 @@ Parameter + Host-Allowlist prüfen (vor jedem Löschen)
 pro Skalierung:
     Datensatz einmal generieren (fixer Seed, nicht gemessen)
     CustomerDocuments einmal mappen (nicht gemessen)
-    pro Wiederholung (erst Warmups, dann gemessene):
-        pro DB (Reihenfolge rotiert pro Wiederholung):
-            prepare: DB leeren                       nicht gemessen
-            execute: kompletten Datensatz einfügen   gemessen (System.nanoTime)
-            verify:  Zeilen/Dokumente zählen          nicht gemessen
+    pro Operation:
+        pro Wiederholung (erst Warmups, dann gemessene):
+            pro DB (Reihenfolge rotiert pro Wiederholung):
+                prepare: DB leeren, bei Update/Delete Datensatz neu einfügen   nicht gemessen
+                execute: die Operation                                          gemessen (System.nanoTime)
+                verify:  betroffene Datensätze + DB-Zustand prüfen             nicht gemessen
 Statistik → Report (k6 speichert CSV + JSON)
 ```
 
@@ -119,7 +129,23 @@ bis dahin gemessene Werte bleiben im Report und werden trotzdem gespeichert.
 | `mongo`     | pro Chunk ein `insertMany` der eingebetteten `CustomerDocument`s (`MongoCustomerRepository.insertBatch`, inkl. BSON-Konvertierung). Der Katalog steckt in jedem Placement. |
 | `mongo-ref` | Katalog einmal (`ref_stores`, `ref_films`, `ref_series`, `ref_store_films`, `ref_store_series`), dann pro Chunk je ein `insertMany` für `ref_customers`, `ref_addresses`, `ref_billings`, `ref_order_placements`, `ref_orders` (`MongoReferencedRepository.insertCatalog` / `insertCustomers`, inkl. Normalisierung + BSON-Konvertierung). |
 
-`records` in den Ergebnissen = Anzahl Kunden (= Mongo-Dokumente im embedded Modell). Relational
+**Update/Delete** (vorher wird der komplette Datensatz untimed neu eingefügt, damit sich die Tests nicht stören):
+
+| DB          | Update mit/ohne Filter | Delete mit Filter |
+|-------------|------------------------|-------------------|
+| `rel`       | ein `UPDATE customer SET last_name … [WHERE address_city = ?]` (JDBC) | ein Statement mit data-modifying CTEs: Placements → Bestellungen, Billings, Kunden |
+| `mongo`     | `updateMany` auf `customers` (Filter `address.city`) | `deleteMany` auf `customers` – alles ist eingebettet |
+| `mongo-ref` | Adress-IDs der Stadt aus `ref_addresses`, dann `updateMany` auf `ref_customers` | `MongoReferencedRepository.deleteByCity`: Kunden, Adressen, Billings, Placements, Bestellungen |
+
+Geprüft wird nach jeder Messung: die von der DB gemeldete Anzahl betroffener Datensätze (beim
+`mongo-ref`-Delete ist das die Summe aller Collections, dort zählt daher nur der Zustand) und der
+Zustand danach (Kunden mit neuem Nachnamen bzw. verbleibende Zeilen/Dokumente pro Tabelle/Collection).
+Indexe: wie beim Insert nur die Schema-Indexe – der Filter auf die Stadt hat auf keiner Seite einen Index.
+Da `TRUNCATE` Indizes behält, entfernt der Benchmark vor jedem Lauf die Zusatz-Indizes, die der
+Query-Benchmark (Variante „mit Index“) auf `customer` anlegt. Fremdschlüssel-Spalten haben in PostgreSQL
+keinen Index – das macht das Delete bei 100.000 Kunden sehr langsam (Ergebnisse und Erklärung: `docs/auswertung.md`).
+
+`records` in den Ergebnissen = betroffene Kunden (beim Insert alle Kunden = Mongo-Dokumente im embedded Modell). Relational
 und referenziert werden dafür deutlich mehr Zeilen/Dokumente geschrieben (Billings, Orders,
 Placements, Katalog). Alle drei Varianten speichern logisch denselben Datensatz.
 
@@ -164,12 +190,12 @@ in jeder JSON-Datei unter `environment` (`postgresSynchronousCommit`, `mongoWrit
 
 ## Ausgabe
 
-k6 schreibt pro Lauf drei Dateien nach `./benchmark-results/`, Name `insert-<yyyyMMdd-HHmmss>` (UTC-Startzeit):
+k6 schreibt pro Lauf drei Dateien nach `./benchmark-results/`, Name `<mode>-<yyyyMMdd-HHmmss>` (`insert-…` bzw. `write-…`, UTC-Startzeit):
 
 | Datei | Inhalt |
 |-------|--------|
 | `insert-….csv`         | jede Einzelmessung. Spalten wie die k6-CSV aus #6/#7 (`id,database,scale,indexVariant,status,operation,durationMs`) plus `repetition,warmup,records`. `durationMs` mit 3 Nachkommastellen. |
-| `insert-…-summary.csv` | pro DB und Skalierung: `n,meanMs,medianMs,minMs,maxMs,stddevMs,records,recordsPerSecond` (ohne Warmups, Standardabweichung = Stichprobe). |
+| `insert-…-summary.csv` | pro Operation, DB und Skalierung: `n,meanMs,medianMs,minMs,maxMs,stddevMs,records,recordsPerSecond` (ohne Warmups, Standardabweichung = Stichprobe). |
 | `insert-….json`        | kompletter Report: `config`, `status`, `environment` (DB-Versionen, Durability, Insert-Pfad), alle `measurements`, `summaries`. |
 
 ## Messumgebung: Host vs. Docker-Netzwerk

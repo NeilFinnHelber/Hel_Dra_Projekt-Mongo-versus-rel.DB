@@ -19,7 +19,8 @@ import java.util.Map;
  *   dieselben objekte gehen an alle datenbanken und alle wiederholungen
  * - documents = die CustomerDocuments für mongo + mongo-ref, schon VOR der
  *   messung gemappt (mapping ist datenvorbereitung, keine persistenz)
- * - erwartete zeilen/dokument anzahlen für die prüfung nach jedem insert
+ * - erwartete zeilen/dokument anzahlen für die prüfung nach jedem insert / delete
+ * - filterCity = häufigste stadt im datensatz, filter für update-filter und delete-filter
  */
 public record BenchmarkDataset(long seed, int chunkSize, TestDataSizes sizes, TestData.Catalog catalog,
                                List<TestData.Customer> customers, List<CustomerDocument> documents,
@@ -90,6 +91,54 @@ public record BenchmarkDataset(long seed, int chunkSize, TestDataSizes sizes, Te
         m.put(MongoReferencedRepository.SERIES, rel.get("series"));
         m.put(MongoReferencedRepository.STORE_FILMS, rel.get("store_films"));
         m.put(MongoReferencedRepository.STORE_SERIES, rel.get("store_series"));
+        return m;
+    }
+
+    // ---------- filter für update/delete ----------
+
+    /** häufigste stadt im datensatz (bei gleichstand alphabetisch erste) -> filter für update/delete */
+    public String filterCity() {
+        Map<String, Long> perCity = new java.util.TreeMap<>();
+        for (TestData.Customer c : customers) {
+            perCity.merge(c.city(), 1L, Long::sum);
+        }
+        return perCity.entrySet().stream()
+                .max(Map.Entry.<String, Long>comparingByValue()
+                        .thenComparing(Map.Entry.comparingByKey(java.util.Comparator.reverseOrder())))
+                .map(Map.Entry::getKey)
+                .orElseThrow();
+    }
+
+    /** kunden in der filter stadt = betroffene datensätze bei update-filter und delete-filter */
+    public List<TestData.Customer> filterCustomers() {
+        String city = filterCity();
+        return customers.stream().filter(c -> city.equals(c.city())).toList();
+    }
+
+    /** erwartete zeilen pro tabelle nach delete-filter (kunden der stadt inkl. billings, bestellungen, placements weg) */
+    public Map<String, Long> expectedRelationalRowsAfterDelete() {
+        List<TestData.Customer> gone = filterCustomers();
+        long billings = gone.stream().mapToLong(c -> c.billings().size()).sum();
+        long placements = gone.stream().mapToLong(c -> c.placements().size()).sum();
+        Map<String, Long> m = expectedRelationalRows();
+        m.merge("customer", -(long) gone.size(), Long::sum);
+        m.merge("billing_information", -billings, Long::sum);
+        m.merge("order_placement", -placements, Long::sum);
+        m.merge("orders", -placements, Long::sum);
+        return m;
+    }
+
+    /** erwartete dokumente pro ref_* collection nach delete-filter (katalog bleibt) */
+    public Map<String, Long> expectedReferencedCountsAfterDelete() {
+        List<TestData.Customer> gone = filterCustomers();
+        long billings = gone.stream().mapToLong(c -> c.billings().size()).sum();
+        long placements = gone.stream().mapToLong(c -> c.placements().size()).sum();
+        Map<String, Long> m = expectedReferencedCounts();
+        m.merge(MongoReferencedRepository.CUSTOMERS, -(long) gone.size(), Long::sum);
+        m.merge(MongoReferencedRepository.ADDRESSES, -(long) gone.size(), Long::sum);
+        m.merge(MongoReferencedRepository.BILLINGS, -billings, Long::sum);
+        m.merge(MongoReferencedRepository.PLACEMENTS, -placements, Long::sum);
+        m.merge(MongoReferencedRepository.ORDERS, -placements, Long::sum);
         return m;
     }
 }

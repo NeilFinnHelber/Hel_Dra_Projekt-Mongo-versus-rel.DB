@@ -1,7 +1,16 @@
 // dünner client für die bestehende backend api (#18)
 // pfade sind relativ, der vite dev server leitet /tests und /items ans backend weiter
 
-export type Database = 'rel' | 'mongo' | 'mongo-ref'
+/** mongo-schema = mongo embedded mit aktivem json-schema validator (nur im write benchmark) */
+export type Database = 'rel' | 'mongo' | 'mongo-schema' | 'mongo-ref'
+
+/** anzeigenamen der datenbanken */
+export const DATABASE_LABELS: Record<Database, string> = {
+  rel: 'rel',
+  mongo: 'mongo',
+  'mongo-schema': 'mongo mit Schema',
+  'mongo-ref': 'mongo-ref',
+}
 
 /** BenchmarkResult aus GET /tests/results (BenchmarkRunner) */
 export interface BenchmarkResult {
@@ -21,8 +30,12 @@ export interface BenchmarkResult {
   countsMatch: boolean | null
 }
 
-/** body von POST /tests/insert (insert benchmark #8), alles optional -> backend defaults */
-export interface InsertConfig {
+/** schreib-operationen des write benchmarks (filter = häufigste stadt im datensatz) */
+export type Operation = 'insert' | 'update-filter' | 'update-all' | 'delete-filter'
+
+/** body von POST /tests/write (write benchmark), alles optional -> backend defaults */
+export interface WriteConfig {
+  operations?: Operation[]
   databases?: Database[]
   scales?: number[]
   repetitions?: number
@@ -30,7 +43,8 @@ export interface InsertConfig {
 }
 
 /** statistik pro datenbank + skalierung (ohne warmups) */
-export interface InsertSummary {
+export interface WriteSummary {
+  operation: Operation
   database: Database
   scale: number
   n: number
@@ -43,17 +57,31 @@ export interface InsertSummary {
   recordsPerSecond: number
 }
 
-/** BenchmarkReport aus GET /tests/insert/{id} */
-export interface InsertReport {
+/** BenchmarkReport aus GET /tests/write/{id} */
+export interface WriteReport {
   id: number
   startedAt: string
   status: 'RUNNING' | 'FINISHED' | 'FAILED'
   error: string | null
-  config: Required<InsertConfig> & { seed: number; chunkSize: number }
+  config: Required<WriteConfig> & { seed: number; chunkSize: number }
   completedSteps: number
   totalSteps: number
   environment: Record<string, string>
-  summaries: InsertSummary[]
+  summaries: WriteSummary[]
+}
+
+/** ergebnis von POST /tests/schema: gültiges dokument angenommen, ungültige abgelehnt? */
+export interface SchemaCheckResult {
+  schemaActiveOnCustomers: boolean
+  allPassed: boolean
+  cases: {
+    name: string
+    description: string
+    expectRejected: boolean
+    rejected: boolean
+    passed: boolean
+    message: string
+  }[]
 }
 
 /** CustomerDocument aus /items (MongoDB, embedded modell); verschachtelte teile nur grob typisiert */
@@ -95,21 +123,27 @@ export const api = {
 
   results: () => request<BenchmarkResult[]>('GET', '/tests/results'),
 
-  /** insert benchmark (#8): leere db, warmups + wiederholungen, statistik */
-  startInsert: (config: InsertConfig) => request<InsertReport>('POST', '/tests/insert', config),
+  /** write benchmark: insert / update / delete, vor jeder messung neu befüllt, warmups + wiederholungen, statistik */
+  startWrite: (config: WriteConfig) => request<WriteReport>('POST', '/tests/write', config),
 
-  insertReport: (id: number) => request<InsertReport>('GET', `/tests/insert/${id}`),
+  writeReport: (id: number) => request<WriteReport>('GET', `/tests/write/${id}`),
 
-  /** alle insert-läufe seit dem backend start (neueste zuerst) */
-  insertReports: () => request<InsertReport[]>('GET', '/tests/insert'),
+  /** json-schema der customers collection */
+  schema: () => request<Record<string, unknown>>('GET', '/tests/schema'),
+
+  /** prüft auf einer temporären collection, ob mongodb ungültige dokumente ablehnt */
+  schemaCheck: () => request<SchemaCheckResult>('POST', '/tests/schema'),
+
+  /** alle write-läufe seit dem backend start (neueste zuerst) */
+  writeReports: () => request<WriteReport[]>('GET', '/tests/write'),
 
   /**
-   * gibt es /tests/insert? (nur wenn das backend mit app.testdata.endpoint-enabled=true läuft,
+   * gibt es /tests/write? (nur wenn das backend mit app.testdata.endpoint-enabled=true läuft,
    * z. b. im app-container). ungültige config -> 400 vom endpoint, ohne dass etwas passiert;
    * fehlt der endpoint -> 404
    */
-  insertAvailable: async () =>
-    (await fetch('/tests/insert', {
+  writeAvailable: async () =>
+    (await fetch('/tests/write', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ repetitions: 0 }),

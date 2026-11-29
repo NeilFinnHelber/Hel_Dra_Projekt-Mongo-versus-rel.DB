@@ -51,7 +51,7 @@ function submit() {
     </label>
     <label>Straße <input v-model.trim="form.street" type="text" /></label>
     <label>PLZ <input v-model.trim="form.zipCode" type="text" /></label>
-    <label>Stadt <input v-model.trim="form.city" type="text" /></label>
+    <label>Stadt <input v-model.trim="form.city" type="text" required /></label>
     <label>Land <input v-model.trim="form.country" type="text" /></label>
     <div class="form-actions">
       <button type="submit">{{ doc ? 'Speichern (Update)' : 'Anlegen (Insert)' }}</button>

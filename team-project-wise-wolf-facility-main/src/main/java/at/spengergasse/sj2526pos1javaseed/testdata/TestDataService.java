@@ -73,6 +73,10 @@ public class TestDataService {
     @Value("${app.mongodb.uri:}")
     private String mongoUri;
 
+    /** json-schema auf customers aktiv lassen, wenn die collection geleert wird */
+    @Value("${app.mongodb.schema-validation:true}")
+    private boolean mongoSchemaValidation = true;
+
     @Value("${app.mongodb.database:}")
     private String mongoDatabaseName;
 
@@ -121,7 +125,7 @@ public class TestDataService {
         if (mongoWriter != null) {
             log.warn("Leere MongoDB {} / {}.{} (collection wird gedroppt)",
                     redact(mongoUri), mongoDatabaseName, MongoCustomerRepository.COLLECTION_NAME);
-            mongoWriter.wipe();
+            mongoWriter.wipe(mongoSchemaValidation);
         }
         long wipeNs = System.nanoTime() - w;
 
@@ -221,7 +225,7 @@ public class TestDataService {
             log.warn("Leere MongoDB {} / {}.{} (collection wird gedroppt)",
                     redact(mongoUri), mongoDatabaseName, MongoCustomerRepository.COLLECTION_NAME);
             long s = System.nanoTime();
-            mongoWriter.wipe();
+            mongoWriter.wipe(mongoSchemaValidation);
             mongoNs = System.nanoTime() - s;
             mongoSummary = mongoWriter.summary();
         }

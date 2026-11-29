@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import DataView from './components/DataView.vue'
-import InsertBenchmark from './components/InsertBenchmark.vue'
+import WriteBenchmark from './components/WriteBenchmark.vue'
 import RunHistory from './components/RunHistory.vue'
+import SchemaValidation from './components/SchemaValidation.vue'
 import TestControl from './components/TestControl.vue'
 
 // aktiver tab steht im url hash (#data), damit reload/link den tab behält
@@ -23,7 +24,25 @@ watch(tab, (t) => history.replaceState(null, '', t === 'data' ? '#data' : locati
   <!-- v-show statt v-if: laufende tests pollen weiter, wenn man den tab wechselt -->
   <main v-show="tab === 'tests'">
     <TestControl />
-    <InsertBenchmark />
+    <WriteBenchmark
+      title="Insert-Benchmark"
+      hint="Fügt den kompletten Testdatensatz mehrmals in eine leere Datenbank ein."
+      :operations="[{ value: 'insert', label: 'Insert' }]"
+    />
+    <WriteBenchmark
+      title="Update-Benchmark"
+      hint="Ändert den Nachnamen – nur für Kunden der häufigsten Stadt oder für alle. Vor jeder Messung werden die Daten neu eingefügt."
+      :operations="[
+        { value: 'update-filter', label: 'mit Filter' },
+        { value: 'update-all', label: 'ohne Filter' },
+      ]"
+    />
+    <WriteBenchmark
+      title="Delete-Benchmark"
+      hint="Löscht die Kunden der häufigsten Stadt samt Bestellungen. Vor jeder Messung werden die Daten neu eingefügt."
+      :operations="[{ value: 'delete-filter', label: 'mit Filter' }]"
+    />
+    <SchemaValidation />
     <RunHistory />
   </main>
   <main v-if="tab === 'data'">

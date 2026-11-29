@@ -54,7 +54,8 @@ services:
     environment:
       BASE_URL: http://benchmark-app:8080
       MODE: ${MODE:-insert}
-      # insert (#8)
+      # write benchmark (MODE=insert / MODE=write)
+      OPERATIONS: ${OPERATIONS:-}
       DATABASES: ${DATABASES:-}
       SCALES: ${SCALES:-}
       REPETITIONS: ${REPETITIONS:-}

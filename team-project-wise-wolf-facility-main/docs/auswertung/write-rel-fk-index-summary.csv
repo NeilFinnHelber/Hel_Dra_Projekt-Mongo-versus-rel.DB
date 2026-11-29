@@ -1,0 +1,4 @@
+operation,database,scale,n,meanMs,medianMs,minMs,maxMs,stddevMs,records,recordsPerSecond
+delete-filter,rel,100,5,7.234,7.149,6.985,7.516,0.239,31,4285.276
+delete-filter,rel,1000,5,50.411,50.478,47.206,52.971,2.068,346,6863.536
+delete-filter,rel,100000,5,4958.217,5017.899,4751.904,5087.119,148.390,36409,7343.163

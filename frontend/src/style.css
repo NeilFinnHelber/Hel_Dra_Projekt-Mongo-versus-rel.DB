@@ -27,6 +27,7 @@
   --db-rel: #3b6e8f;
   --db-mongo: #4d7c0f;
   --db-mongo-ref: #8e3b6e;
+  --db-mongo-schema: #a16207;
   --film: #d9a441;
   --shadow: 0 1px 2px rgba(68, 40, 10, 0.05), 0 6px 20px rgba(68, 40, 10, 0.07);
   --radius: 14px;
@@ -68,6 +69,7 @@
     --db-rel: #7fb0d0;
     --db-mongo: #a3c76a;
     --db-mongo-ref: #d48bb8;
+    --db-mongo-schema: #e0b04a;
     --film: #8a6a2c;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 20px rgba(0, 0, 0, 0.3);
     color-scheme: dark;
@@ -994,7 +996,7 @@ tbody tr:nth-child(n) td.fastest {
   color: var(--muted);
 }
 
-.kind.insert {
+.kind.write {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent-text);
@@ -1002,4 +1004,59 @@ tbody tr:nth-child(n) td.fastest {
 
 p.downloads {
   margin: 12px 0 0;
+}
+
+/* neue gruppe (operation + skalierung) in der write-tabelle */
+tr.group-start td {
+  border-top: 2px solid var(--border-strong);
+}
+
+[data-db='mongo-schema']::before {
+  background: var(--db-mongo-schema);
+}
+
+/* ---------- json-schema prüfung ---------- */
+
+.check-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.check-list li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.check-list li:last-child {
+  border-bottom: none;
+}
+
+.check-list .result-text {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.check-badge {
+  font-weight: 700;
+  font-size: 0.78rem;
+  padding: 1px 9px;
+  border-radius: 999px;
+}
+
+.check-badge.pass {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.check-badge.fail {
+  background: var(--error-soft);
+  color: var(--error);
 }

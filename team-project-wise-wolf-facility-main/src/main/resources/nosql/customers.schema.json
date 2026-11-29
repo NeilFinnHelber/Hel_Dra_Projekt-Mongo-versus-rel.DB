@@ -1,0 +1,56 @@
+{
+  "bsonType": "object",
+  "title": "customers",
+  "description": "Kundendokument im embedded Modell (CustomerDocument). Geprüft werden Pflichtfelder, Typen, Rolle und Adresse; Bestellungen nur grob (order mit orderId und totalAmount).",
+  "required": ["_id", "nickname", "email", "firstName", "lastName", "permission", "address"],
+  "properties": {
+    "_id": { "bsonType": ["long", "int"], "description": "Kunden-ID (Zahl)" },
+    "nickname": { "bsonType": "string", "minLength": 1 },
+    "email": { "bsonType": "string", "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$" },
+    "firstName": { "bsonType": "string", "minLength": 1 },
+    "lastName": { "bsonType": "string", "minLength": 1 },
+    "permission": { "enum": ["Customer", "Employee", "Admin"] },
+    "address": {
+      "bsonType": "object",
+      "required": ["city"],
+      "properties": {
+        "street": { "bsonType": ["string", "null"] },
+        "city": { "bsonType": "string", "minLength": 1 },
+        "zipCode": { "bsonType": ["string", "null"] },
+        "country": { "bsonType": ["string", "null"] }
+      }
+    },
+    "billingInformation": {
+      "bsonType": ["array", "null"],
+      "items": {
+        "bsonType": "object",
+        "required": ["cardNumber", "cvv"],
+        "properties": {
+          "cardNumber": { "bsonType": "string" },
+          "expirationDate": { "bsonType": ["string", "null"] },
+          "cvv": { "bsonType": ["int", "long"] }
+        }
+      }
+    },
+    "orderPlacements": {
+      "bsonType": ["array", "null"],
+      "items": {
+        "bsonType": "object",
+        "required": ["order"],
+        "properties": {
+          "order": {
+            "bsonType": "object",
+            "required": ["orderId", "totalAmount"],
+            "properties": {
+              "orderId": { "bsonType": ["long", "int"] },
+              "totalAmount": { "bsonType": ["double", "int", "long", "decimal"] }
+            }
+          },
+          "orderDate": { "bsonType": ["string", "null"] },
+          "orderReturnDate": { "bsonType": ["string", "null"] },
+          "actualReturnDate": { "bsonType": ["string", "null"] }
+        }
+      }
+    }
+  }
+}
