@@ -66,8 +66,8 @@ Nachrichten um ~40 ms – je nach Datenbank unterschiedlich stark (siehe
 
 ## Frontend
 
-Der Write-Benchmark lässt sich auch im Frontend starten (`frontend/`, Tab „Tests“, Karte
-„Write-Benchmark“): Operationen, Datenbanken, Skalierungen, Wiederholungen und Aufwärmläufe wählen;
+Der Write-Benchmark lässt sich auch im Frontend starten (`frontend/`, Tab „Tests“, Karten
+„Insert-“, „Update-“ und „Delete-Benchmark“): Operationen, Datenbanken, Skalierungen, Wiederholungen und Aufwärmläufe wählen;
 Fortschritt, Statistik und CSV-Downloads stehen in der Liste „Laufzeiten“. Voraussetzung ist das Backend im Container
 (`docker compose up -d`), dort ist der Endpoint an. Gemessen wird genauso wie über k6.
 
@@ -141,6 +141,9 @@ Geprüft wird nach jeder Messung: die von der DB gemeldete Anzahl betroffener Da
 `mongo-ref`-Delete ist das die Summe aller Collections, dort zählt daher nur der Zustand) und der
 Zustand danach (Kunden mit neuem Nachnamen bzw. verbleibende Zeilen/Dokumente pro Tabelle/Collection).
 Indexe: wie beim Insert nur die Schema-Indexe – der Filter auf die Stadt hat auf keiner Seite einen Index.
+Da `TRUNCATE` Indizes behält, entfernt der Benchmark vor jedem Lauf die Zusatz-Indizes, die der
+Query-Benchmark (Variante „mit Index“) auf `customer` anlegt. Fremdschlüssel-Spalten haben in PostgreSQL
+keinen Index – das macht das Delete bei 100.000 Kunden sehr langsam (Ergebnisse und Erklärung: `docs/auswertung.md`).
 
 `records` in den Ergebnissen = betroffene Kunden (beim Insert alle Kunden = Mongo-Dokumente im embedded Modell). Relational
 und referenziert werden dafür deutlich mehr Zeilen/Dokumente geschrieben (Billings, Orders,

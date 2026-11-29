@@ -242,8 +242,9 @@ public class BenchmarkRunner {
             applyIndex("mongo", result.isIndexVariant());
             applyIndex("mongo-ref", result.isIndexVariant());
 
-            // gleiche id basis für beide seiten, sonst unterschiedliche docs
-            long base = Math.max(idBase("rel"), idBase("mongo"));
+            // gleiche id basis für alle drei seiten, sonst unterschiedliche docs
+            // (mongo-ref muss mit rein, sonst kollidieren die ids dort -> duplicate key)
+            long base = Math.max(Math.max(idBase("rel"), idBase("mongo")), idBase("mongo-ref"));
             List<CustomerDocument> docs = generateDocuments(scale, base);
             int batchSize = Math.min(INSERT_BATCH_SIZE, scale);
             // limit > scale + seed, damit findAll auf rel nicht gecappt wird

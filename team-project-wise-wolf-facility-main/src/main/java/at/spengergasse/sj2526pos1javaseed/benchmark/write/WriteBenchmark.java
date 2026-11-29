@@ -142,6 +142,9 @@ public class WriteBenchmark {
         BenchmarkConfig config = report.getConfig();
         try {
             testDataService.assertTargetsAllowed(config.includesRelational(), config.includesMongo());
+            if (config.includesRelational()) {
+                dropLeftoverIndexes();
+            }
             report.setEnvironment(describeEnvironment(config));
             log.info("Write benchmark {} startet: operations={}, databases={}, scales={}, warmups={}, repetitions={}, seed={}, chunkSize={}",
                     report.getId(), config.operations(), config.databases(), config.scales(), config.warmups(),
@@ -201,6 +204,16 @@ public class WriteBenchmark {
         } catch (Exception e) {
             log.warn("JSON-Schema konnte nach dem lauf nicht wieder aktiviert werden: {}", e.getMessage());
         }
+    }
+
+    /**
+     * TRUNCATE behält indexe. der query-benchmark (BenchmarkRunner, variante "mit index") legt
+     * zusätzliche indexe auf customer an -> vor dem lauf entfernen, damit rel nur mit den
+     * schema-indexen (pk, unique, aus flyway) gemessen wird, wie mongo (collections werden neu angelegt)
+     */
+    private void dropLeftoverIndexes() {
+        jdbcTemplate.execute("DROP INDEX IF EXISTS bench_customer_city_idx");
+        jdbcTemplate.execute("DROP INDEX IF EXISTS bench_customer_nick_idx");
     }
 
     // ---------- pro operation und datenbank: vorbereiten / ausführen / prüfen ----------
