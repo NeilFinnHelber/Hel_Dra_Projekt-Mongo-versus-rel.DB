@@ -13,7 +13,7 @@ import java.util.Map;
  */
 public record BenchmarkSummary(String operation, String database, int scale, int n,
                                double meanMs, double medianMs, double minMs, double maxMs, double stddevMs,
-                               long records, double recordsPerSecond) {
+                               long records, double recordsPerSecond, Long storageBytes) {
 
     /** gruppiert in der reihenfolge der ersten messung jeder gruppe */
     public static List<BenchmarkSummary> of(List<BenchmarkMeasurement> measurements) {
@@ -40,9 +40,12 @@ public record BenchmarkSummary(String operation, String database, int scale, int
                 sq += (v - mean) * (v - mean);
             }
             double stddev = n > 1 ? Math.sqrt(sq / (n - 1)) : 0;
+            // speicher ist pro datensatz konstant -> ersten vorhandenen wert der gruppe nehmen
+            Long storage = group.stream().map(BenchmarkMeasurement::storageBytes)
+                    .filter(java.util.Objects::nonNull).findFirst().orElse(null);
             out.add(new BenchmarkSummary(first.operation(), first.database(), first.scale(), n,
                     mean, median, ms[0], ms[n - 1], stddev, first.records(),
-                    mean > 0 ? first.records() / (mean / 1000.0) : 0));
+                    mean > 0 ? first.records() / (mean / 1000.0) : 0, storage));
         }
         return out;
     }

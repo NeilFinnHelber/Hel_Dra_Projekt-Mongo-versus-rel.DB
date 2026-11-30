@@ -1060,3 +1060,79 @@ tr.group-start td {
   background: var(--error-soft);
   color: var(--error);
 }
+
+/* ---------- diagramme (svg, keine externe lib) ---------- */
+
+.chart-block {
+  margin-top: 14px;
+}
+
+.chart-title {
+  margin: 14px 0 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.chart {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 10px 12px 4px;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-bottom: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.chart-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-key i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.chart-log {
+  margin-left: auto;
+  font-weight: 500;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.chart-svg .grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.chart-svg .axis {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.chart-svg .axis.category {
+  font-size: 10.5px;
+}
+
+.chart-svg .axis-line {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}

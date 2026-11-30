@@ -2,13 +2,16 @@
 import { computed, onMounted } from 'vue'
 import { DATABASE_LABELS, type BenchmarkResult, type Database, type Operation, type WriteReport, type WriteSummary } from '../api'
 import { useRuns } from '../runs'
+import BarChart, { type BarGroup } from './charts/BarChart.vue'
+import LineChart, { type LineSeries } from './charts/LineChart.vue'
 
 // alle läufe aller benchmark-arten in einer liste, neueste zuerst, einklappbar.
 // jede art hat ihren eigenen anzeige-block (kind), weitere arten kommen als weiterer block dazu.
 
 const DATABASES: Database[] = ['rel', 'mongo', 'mongo-schema', 'mongo-ref']
 const OPERATION_LABELS: Record<Operation, string> = {
-  insert: 'Insert',
+  insert: 'Insert (Batch)',
+  'insert-one': 'Insert einzeln',
   'update-filter': 'Update mit Filter',
   'update-all': 'Update ohne Filter',
   'delete-filter': 'Delete mit Filter',
@@ -79,10 +82,56 @@ function writeRows(r: WriteReport) {
 
 /** typ-label: Insert / Update / Delete, gemischte läufe (z. b. aus k6 MODE=write) als Write */
 function writeKind(ops: Operation[]) {
-  if (ops.every((o) => o === 'insert')) return 'Insert'
+  if (ops.every((o) => o === 'insert' || o === 'insert-one')) return 'Insert'
   if (ops.every((o) => o.startsWith('update'))) return 'Update'
   if (ops.every((o) => o.startsWith('delete'))) return 'Delete'
   return 'Write'
+}
+
+// ---------- diagramme ----------
+
+/** ms kompakt: unter 1 s als zahl, darüber in sekunden */
+function fmtMs(v: number) {
+  if (v >= 1000) return `${(v / 1000).toLocaleString('de-AT', { maximumFractionDigits: 1 })} s`
+  return v.toLocaleString('de-AT', { maximumFractionDigits: 0 })
+}
+
+/** query-lauf -> balken: x = operation, balken = datenbank */
+function queryChart(r: BenchmarkResult): { groups: BarGroup[]; series: string[] } {
+  const { columns, rows } = queryTable(r)
+  return {
+    series: columns,
+    groups: rows.map(([op, values]) => ({
+      label: op,
+      values: columns.map((db) => values[db] ?? null),
+    })),
+  }
+}
+
+interface WriteChart {
+  title: string
+  labels: string[]
+  series: LineSeries[]
+}
+
+/** write-lauf -> je operation ein liniendiagramm: x = skalierung, linien = datenbank */
+function writeCharts(r: WriteReport): WriteChart[] {
+  return OPERATIONS.filter((op) => r.summaries.some((s) => s.operation === op)).map((op) => {
+    const rows = r.summaries.filter((s) => s.operation === op)
+    const scales = [...new Set(rows.map((s) => s.scale))].sort((a, b) => a - b)
+    const dbs = DATABASES.filter((d) => rows.some((s) => s.database === d))
+    return {
+      title: OPERATION_LABELS[op],
+      labels: scales.map((s) => s.toLocaleString('de-AT')),
+      series: dbs.map((d) => ({
+        name: DATABASE_LABELS[d],
+        color: d,
+        values: scales.map(
+          (sc) => rows.find((s) => s.database === d && s.scale === sc)?.meanMs ?? null,
+        ),
+      })),
+    }
+  })
 }
 
 function fmt(ms: number) {
@@ -91,6 +140,15 @@ function fmt(ms: number) {
 
 function rate(s: WriteSummary) {
   return Math.round(s.recordsPerSecond).toLocaleString('de-AT')
+}
+
+/** bytes -> lesbare größe (KB/MB/GB) */
+function fmtBytes(bytes: number | null) {
+  if (bytes === null || bytes === undefined) return '–'
+  if (bytes >= 1 << 30) return `${(bytes / (1 << 30)).toLocaleString('de-AT', { maximumFractionDigits: 2 })} GB`
+  if (bytes >= 1 << 20) return `${(bytes / (1 << 20)).toLocaleString('de-AT', { maximumFractionDigits: 1 })} MB`
+  if (bytes >= 1 << 10) return `${(bytes / (1 << 10)).toLocaleString('de-AT', { maximumFractionDigits: 1 })} KB`
+  return `${bytes} B`
 }
 
 onMounted(refresh)
@@ -148,6 +206,13 @@ onMounted(refresh)
             </tbody>
           </table>
         </div>
+        <BarChart
+          v-if="queryChart(entry.run).groups.length > 0"
+          class="chart-block"
+          :groups="queryChart(entry.run).groups"
+          :series="queryChart(entry.run).series"
+          :format-y="fmtMs"
+        />
       </template>
 
       <!-- ---------- write-benchmark ---------- -->
@@ -186,6 +251,7 @@ onMounted(refresh)
                 <th class="num">Std.-Abw. (ms)</th>
                 <th class="num">Betroffen</th>
                 <th class="num">Datensätze/s</th>
+                <th class="num">Speicher</th>
               </tr>
             </thead>
             <tbody>
@@ -205,9 +271,23 @@ onMounted(refresh)
                 <td class="num">{{ fmt(s.stddevMs) }}</td>
                 <td class="num">{{ s.records.toLocaleString('de-AT') }}</td>
                 <td class="num">{{ rate(s) }}</td>
+                <td class="num">{{ fmtBytes(s.storageBytes) }}</td>
               </tr>
             </tbody>
           </table>
+        </div>
+        <div
+          v-for="chart in writeCharts(entry.run)"
+          :key="chart.title"
+          class="chart-block"
+        >
+          <h3 class="chart-title">{{ chart.title }} – Mittelwert über die Skalierung</h3>
+          <LineChart
+            :labels="chart.labels"
+            :series="chart.series"
+            log
+            :format-y="fmtMs"
+          />
         </div>
         <p v-if="entry.run.status !== 'RUNNING'" class="downloads">
           <a :href="`/tests/write/${entry.run.id}/summary.csv`" download>summary.csv</a>

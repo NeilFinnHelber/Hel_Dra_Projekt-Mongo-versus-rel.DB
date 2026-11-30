@@ -15,3 +15,9 @@ docker compose -f docker-compose.yml -f docker-compose.benchmark.yml run --rm k6
 Startet DBs + eine Benchmark-App und führt k6 im Docker-Netzwerk aus (Default `MODE=insert`,
 andere Modi über `MODE=benchmark|compare|crud`). Ergebnisse in `benchmark-results/`.
 Ein normales `docker compose up` startet k6 nicht. Details: `docs/write-benchmark.md`.
+
+## Dokumentation
+
+- `docs/theorie.md` — schriftlicher Theorieteil (relational vs. MongoDB, eigene Ergebnisse)
+- `docs/auswertung.md` — alle Messergebnisse und Fazit
+- `docs/mongo-dokumentmodell.md`, `docs/mongo-referenzmodell.md` — die beiden MongoDB-Modelle

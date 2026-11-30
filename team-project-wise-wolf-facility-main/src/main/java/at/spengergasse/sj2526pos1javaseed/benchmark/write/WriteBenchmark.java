@@ -51,7 +51,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * </pre>
  *
  * operationen (filter = häufigste stadt im datensatz, BenchmarkDataset.filterCity):
- *   insert         kompletten datensatz einfügen
+ *   insert         kompletten datensatz einfügen (insertMany / jdbc batch)
+ *   insert-one     wie insert, aber datensatz für datensatz (insertOne / einzeiliger jdbc insert)
  *   update-filter  nachname aller kunden der stadt ändern
  *   update-all     nachname aller kunden ändern
  *   delete-filter  kunden der stadt löschen, inkl. billings, bestellungen und placements
@@ -171,9 +172,11 @@ public class WriteBenchmark {
                             long nanos = System.nanoTime() - t0;
 
                             long records = verify(operation, database, dataset, affected);
+                            // speicher des datensatzes, nur nach einem insert relevant (nicht gemessen)
+                            Long storage = operation.startsWith("insert") ? storageBytes(database) : null;
 
                             BenchmarkMeasurement m = BenchmarkMeasurement.of(++id, operation, database, scale,
-                                    repetition, warmup, nanos, records, startedAt);
+                                    repetition, warmup, nanos, records, startedAt, storage);
                             report.add(m);
                             log.info("[{}/{}] {} {} scale={} {} {}: {} ms ({} datensätze)", report.getCompletedSteps(),
                                     report.getTotalSteps(), operation, database, scale, warmup ? "warmup" : "rep",
@@ -230,7 +233,8 @@ public class WriteBenchmark {
             case "mongo-ref" -> refWriter.wipe();
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         }
-        if (!"insert".equals(operation)) {
+        // insert-varianten brauchen keinen vorab datensatz (prepare füllt nur für update/delete)
+        if (!operation.startsWith("insert")) {
             insertAll(database, dataset);
         }
     }
@@ -240,6 +244,10 @@ public class WriteBenchmark {
         return switch (operation) {
             case "insert" -> {
                 insertAll(database, dataset);
+                yield dataset.scale();
+            }
+            case "insert-one" -> {
+                insertOneByOne(database, dataset);
                 yield dataset.scale();
             }
             case "update-filter" -> updateByCity(database, dataset.filterCity());
@@ -256,7 +264,7 @@ public class WriteBenchmark {
     long verify(String operation, String database, BenchmarkDataset dataset, long affected) {
         long filtered = dataset.filterCustomers().size();
         switch (operation) {
-            case "insert" -> {
+            case "insert", "insert-one" -> {
                 assertCounts(database, expectedAfterInsert(database, dataset), actualCounts(database));
                 return dataset.scale();
             }
@@ -304,6 +312,34 @@ public class WriteBenchmark {
                 refWriter.writeCatalog(dataset.stores());
                 for (List<CustomerDocument> docs : BenchmarkDataset.chunks(dataset.documents(), chunk)) {
                     refWriter.writeDocuments(docs);
+                }
+            }
+            default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
+        }
+    }
+
+    /**
+     * insert-one: jeder datensatz einzeln (insertOne / einzeiliger jdbc insert in
+     * eigener transaktion). der katalog wird wie bei insert vorab einmal geschrieben,
+     * er ist shared data und bei beiden varianten identisch
+     */
+    private void insertOneByOne(String database, BenchmarkDataset dataset) {
+        switch (database) {
+            case "rel" -> {
+                relWriter.writeCatalog(dataset.catalog());
+                for (TestData.Customer customer : dataset.customers()) {
+                    relWriter.writeCustomers(List.of(customer));
+                }
+            }
+            case "mongo", "mongo-schema" -> {
+                for (CustomerDocument doc : dataset.documents()) {
+                    mongoRepository.insert(doc);
+                }
+            }
+            case "mongo-ref" -> {
+                refWriter.writeCatalog(dataset.stores());
+                for (CustomerDocument doc : dataset.documents()) {
+                    refWriter.writeDocuments(List.of(doc));
                 }
             }
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
@@ -361,6 +397,46 @@ public class WriteBenchmark {
                 .projection(Projections.include("_id"))
                 .forEach(d -> ids.add(((Number) d.get("_id")).longValue()));
         return ids;
+    }
+
+    // ---------- speicher ----------
+
+    /**
+     * speicherbedarf des gerade eingefügten datensatzes in bytes
+     *
+     * - rel: pg_total_relation_size (tabelle + indexes + toast) über alle
+     *   generator tabellen
+     * - mongo/mongo-schema: collStats -> size + totalIndexSize
+     *   (size = unkomprimierte logical size; storageSize würde den
+     *   wiredtiger cachestand abbilden und unmittelbar nach dem insert
+     *   viel zu klein ausfallen, bis der nächste checkpoint läuft)
+     * - mongo-ref: summe über alle ref_* collections
+     */
+    private Long storageBytes(String database) {
+        return switch (database) {
+            case "rel" -> jdbcTemplate.queryForObject("""
+                    select coalesce(sum(pg_total_relation_size(c.oid)), 0)
+                    from pg_class c
+                    join pg_namespace n on n.oid = c.relnamespace
+                    where n.nspname = 'public' and c.relname in (%s)
+                    """.formatted(String.join(", ",
+                            RelationalTestDataWriter.TABLES.stream().map(t -> "'" + t + "'").toList())),
+                    Long.class);
+            case "mongo", "mongo-schema" -> collectionStorage(MongoCustomerRepository.COLLECTION_NAME);
+            case "mongo-ref" -> MongoReferencedRepository.ALL_COLLECTIONS.stream()
+                    .mapToLong(this::collectionStorage).sum();
+            default -> null;
+        };
+    }
+
+    private long collectionStorage(String name) {
+        Document stats = mongoDatabase.runCommand(new Document("collStats", name));
+        return number(stats, "size") + number(stats, "totalIndexSize");
+    }
+
+    private static long number(Document doc, String key) {
+        Object v = doc.get(key);
+        return v instanceof Number n ? n.longValue() : 0;
     }
 
     // ---------- prüfen ----------

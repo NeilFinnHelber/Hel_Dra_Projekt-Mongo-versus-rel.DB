@@ -30,8 +30,9 @@ export interface BenchmarkResult {
   countsMatch: boolean | null
 }
 
-/** schreib-operationen des write benchmarks (filter = häufigste stadt im datensatz) */
-export type Operation = 'insert' | 'update-filter' | 'update-all' | 'delete-filter'
+/** schreib-operationen des write benchmarks (filter = häufigste stadt im datensatz);
+ *  insert-one = datensatz für datensatz statt batch (insertOne vs. insertMany) */
+export type Operation = 'insert' | 'insert-one' | 'update-filter' | 'update-all' | 'delete-filter'
 
 /** body von POST /tests/write (write benchmark), alles optional -> backend defaults */
 export interface WriteConfig {
@@ -55,6 +56,8 @@ export interface WriteSummary {
   stddevMs: number
   records: number
   recordsPerSecond: number
+  /** speicherbedarf des datensatzes in bytes (nur bei insert-messungen gesetzt) */
+  storageBytes: number | null
 }
 
 /** BenchmarkReport aus GET /tests/write/{id} */
