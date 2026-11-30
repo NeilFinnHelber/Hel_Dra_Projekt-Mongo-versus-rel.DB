@@ -151,12 +151,23 @@ public class MongoCustomerRepository implements PersistenceRepository {
 
     /** insert ein doc, generiert _id wenn keins angegeben */
     public CustomerDocument insert(CustomerDocument doc) {
-        Document bson = toDocument(doc);
-        if (!(bson.get("_id") instanceof Number)) {
-            bson.put("_id", nextId());
+        // nextId() ist read-then-write -> bei parallelen inserts kann die gleiche
+        // id zweimal vergeben werden (duplicate key 11000). dann neu lesen und retry
+        for (int attempt = 0; attempt < 5; attempt++) {
+            Document bson = toDocument(doc);
+            if (!(bson.get("_id") instanceof Number)) {
+                bson.put("_id", nextId());
+            }
+            try {
+                customers.insertOne(bson);
+                return toDocumentModel(bson);
+            } catch (com.mongodb.MongoWriteException e) {
+                if (e.getCode() != 11000 || attempt == 4) {
+                    throw e;
+                }
+            }
         }
-        customers.insertOne(bson);
-        return toDocumentModel(bson);
+        throw new IllegalStateException("unreachable");
     }
 
     /** ersetz ganzes doc (put semantik), false wenn id nicht existiert */
