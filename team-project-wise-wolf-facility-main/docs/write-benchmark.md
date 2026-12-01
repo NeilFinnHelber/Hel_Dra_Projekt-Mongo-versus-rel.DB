@@ -5,14 +5,18 @@ Misst die schreibenden Operationen für **PostgreSQL** (`rel`), **MongoDB embedd
 
 | Operation | Was gemessen wird | betroffene Datensätze |
 |-----------|-------------------|-----------------------|
-| `insert`        | kompletten Datensatz in eine leere DB einfügen | alle Kunden |
+| `insert`        | kompletten Datensatz in eine leere DB einfügen (Batch: `insertMany` / JDBC-Batch) | alle Kunden |
+| `insert-one`    | wie `insert`, aber Datensatz für Datensatz (`insertOne` / einzeiliger JDBC-Insert, eigene Transaktion) | alle Kunden |
 | `update-filter` | Nachname aller Kunden der Filter-Stadt ändern | Kunden der Stadt |
 | `update-all`    | Nachname aller Kunden ändern | alle Kunden |
 | `delete-filter` | Kunden der Filter-Stadt löschen, inkl. Billings, Bestellungen, Placements | Kunden der Stadt |
 
 Filter-Stadt = häufigste Stadt im Datensatz (bei Seed 42: 31 von 100, 346 von 1.000 Kunden).
-Gestartet wird über **k6** (`MODE=insert` bzw. `MODE=write`) oder das Frontend, gemessen wird in der App.
-Code: `src/main/java/at/spengergasse/sj2526pos1javaseed/benchmark/write/`.
+Gestartet **und gemessen** wird mit **k6** (`MODE=insert` bzw. `MODE=write`): k6 führt die Schleifen aus,
+misst jede Operation als HTTP-Aufruf (`res.timings.duration`) und berechnet Statistik und CSV. Die App
+führt nur die einzelnen Schritte aus (vorbereiten, Operation, prüfen) und liefert die Testdaten.
+Code: `k6/write.js` (Messung, Statistik, Export) und
+`src/main/java/at/spengergasse/sj2526pos1javaseed/benchmark/write/` (`WriteOperations`: DB-Schritte).
 
 ## Ausführen
 
@@ -43,6 +47,10 @@ Was dabei passiert (`docker-compose.benchmark.yml`):
    (`grafana/k6:2.4.0`, `MODE=insert` wenn nichts gesetzt ist; `MODE=write` für alle Operationen).
 4. Die Ergebnisdateien landen in `./benchmark-results/`.
 
+> **Linux:** Fehlt `./benchmark-results/`, legt Docker den Ordner als `root` an, und k6 (läuft im Container
+> nicht als root) kann die Dateien nicht schreiben (`permission denied` am Ende des Laufs, die Läufe im
+> Frontend sind trotzdem da). Abhilfe: `run --rm --user root k6` oder den Ordner beschreibbar machen.
+
 Danach läuft `benchmark-app` weiter (nur im Docker-Netzwerk erreichbar); weitere Läufe starten
 dadurch sofort. Stoppen mit `docker stop benchmark_app`.
 **Nach Code-Änderungen** das Image neu bauen:
@@ -66,16 +74,28 @@ Nachrichten um ~40 ms – je nach Datenbank unterschiedlich stark (siehe
 
 ## Frontend
 
-Der Write-Benchmark lässt sich auch im Frontend starten (`frontend/`, Tab „Tests“, Karten
-„Insert-“, „Update-“ und „Delete-Benchmark“): Operationen, Datenbanken, Skalierungen, Wiederholungen und Aufwärmläufe wählen;
-Fortschritt, Statistik und CSV-Downloads stehen in der Liste „Laufzeiten“. Voraussetzung ist das Backend im Container
-(`docker compose up -d`), dort ist der Endpoint an. Gemessen wird genauso wie über k6.
+Im Frontend (`frontend/`, Tab „Tests“, Karten „Insert-“, „Update-“ und „Delete-Benchmark“) Operationen,
+Datenbanken, Skalierungen, Wiederholungen und Aufwärmläufe wählen und starten. **Gemessen wird auch dann
+von k6:** das Backend startet k6 als eigenen Prozess (`K6Launcher`, `POST /tests/write/k6`; k6 und die
+Skripte liegen im `app`-Image, siehe `Dockerfile`), mit denselben Parametern wie über `docker compose`.
+Voraussetzung: Backend im Container (`docker compose up -d --build app`). Es läuft immer nur ein k6 gleichzeitig.
+Schlägt k6 fehl, zeigt die Karte die letzten Zeilen der k6-Ausgabe.
+
+Unterschied zum Start über `docker compose run … k6`: dort läuft k6 in einem eigenen Container gegen
+`benchmark-app` (über das Docker-Netzwerk), aus dem Frontend läuft k6 im `app`-Container gegen `localhost`
+und teilt sich dort die CPU mit der App (während der gemessenen Anfrage wartet k6 nur). Jeder Lauf hat
+dafür `environment.k6Source` = `frontend` bzw. `cli`; für die Auswertung eine Variante durchgehend verwenden.
+**Nicht gleichzeitig** über das Frontend und über `docker compose run` starten – beide leeren dieselben DBs.
+
+Die Liste „Laufzeiten“ zeigt alle Läufe mit Fortschritt, Statistik, HTTP-Baseline und CSV-Downloads. Läufe aus
+`docker compose run … k6` meldet k6 dafür zusätzlich an den `app`-Service (`REPORT_URL`, Default
+`http://app:8080`); läuft `app` nicht, gibt k6 nur eine Warnung aus, die Messung selbst läuft trotzdem.
 
 ## Parameter
 
 Alle optional; ohne Angabe gelten die Vorgaben aus #8.
 
-| k6 Env-Var    | JSON-Feld (`POST /tests/write`)  | Default               | Bedeutung |
+| k6 Env-Var    | JSON-Feld (`POST /tests/write/runs`) | Default               | Bedeutung |
 |---------------|----------------------------------|-----------------------|-----------|
 | `OPERATIONS`  | `operations`                     | `insert` (k6 `MODE=write`: alle vier) | Teilmenge von `insert`, `update-filter`, `update-all`, `delete-filter`. |
 | `DATABASES`   | `databases`                      | `rel,mongo,mongo-ref` | Beliebige Teilmenge, einzeln wählbar. |
@@ -84,7 +104,8 @@ Alle optional; ohne Angabe gelten die Vorgaben aus #8.
 | `WARMUPS`     | `warmups`                        | `1`                   | Aufwärmläufe pro Kombination (werden exportiert, aber nicht ausgewertet). |
 | `SEED`        | `seed`                           | `42`                  | Seed des Testdatengenerators. |
 | `CHUNK_SIZE`  | `chunkSize`                      | `1000`                | Kunden pro Chunk = pro JDBC-Batch-Transaktion bzw. pro `insertMany`. |
-| `MAX_WAIT_S`, `POLL_S` | –                       | `7200`, `5`           | wie bei den anderen k6-Modi (`BASE_URL` setzt die Compose-Datei) |
+| `MAX_WAIT_S`  | –                                | `7200`                | maximale Laufzeit (setup timeout) in Sekunden (`BASE_URL` setzt die Compose-Datei) |
+| `REPORT_URL`  | –                                | `http://app:8080`     | Läufe zusätzlich dorthin melden (Frontend), leer = aus |
 
 Ungültige Werte → HTTP 400 mit Fehlermeldung, es wird nichts gelöscht.
 Defaults: 3 DBs × 3 Skalierungen × (1 + 5) Läufe = 54 Messungen, davon 45 ausgewertet;
@@ -96,30 +117,55 @@ aus der IDE – aus, weil die Zeiten dort durch die Port-Weiterleitung verfälsc
 
 | Endpoint | Inhalt |
 |----------|--------|
-| `POST /tests/write` | startet asynchron (202), Antwort = Report mit `id`, Status `RUNNING` |
-| `GET /tests/write` | alle Läufe seit dem Backend-Start, neueste zuerst (nur im Speicher) |
-| `GET /tests/write/{id}` | Report: `status`, `completedSteps/totalSteps`, `measurements`, `summaries`, `environment` |
-| `GET /tests/write/{id}/measurements.csv` | alle Einzelmessungen |
-| `GET /tests/write/{id}/summary.csv` | Statistik |
+| `POST /tests/write/prepare` | Schritt (`operation`, `database`, `scale`, optional `seed`, `chunkSize`): Datensatz bereitstellen, DB leeren, bei Update/Delete neu befüllen. **nicht gemessen** |
+| `POST /tests/write/execute` | gleicher Schritt: nur die Operation, Antwort `{"affected": n}`. **von k6 gemessen**. Ohne direkt vorangehendes `prepare` für genau diesen Schritt → 409 |
+| `POST /tests/write/verify` | Schritt + `affected`: DB-Zustand prüfen, Antwort `{"records": n, "storageBytes": b}` (Speicher nur nach Inserts, sonst `null`), Fehler → 409. **nicht gemessen** |
+| `GET /tests/write/ping` | leerer Request (204), k6 misst damit den HTTP-Anteil (Baseline) |
+| `GET /tests/write/environment?databases=…` | DB-Versionen, Durability, Schreibpfad |
+| `POST /tests/write/finish` | `{"databases": [...]}`: JSON-Schema auf `customers` wiederherstellen, Datensatz freigeben |
+| `POST /tests/write/runs` | Lauf anmelden: Config normalisieren + validieren (400 bei ungültigen Werten), `id`, Status `RUNNING` |
+| `PUT /tests/write/runs/{id}` | Stand von k6: Messungen, Fortschritt, Statistik, Status, CSV |
+| `POST /tests/write/runs/abort` | k6 wurde abgebrochen: laufende Läufe → `ABORTED`, JSON-Schema im Hintergrund wiederherstellen |
+| `GET /tests/write` | alle von k6 gemeldeten Läufe seit dem Backend-Start, neueste zuerst (nur im Speicher) |
+| `GET /tests/write/{id}` | ein Lauf: `status`, `completedSteps/totalSteps`, `measurements`, `summaries`, `baseline`, `environment` |
+| `GET /tests/write/{id}/measurements.csv` | alle Einzelmessungen (von k6 erzeugt) |
+| `GET /tests/write/{id}/summary.csv` | Statistik (von k6 erzeugt) |
+| `POST /tests/write/k6` | k6 im `app`-Container starten (Body wie `/runs`), 202; läuft schon einer → 409, kein k6 vorhanden → 409 |
+| `GET /tests/write/k6` | `available`, `running`, `exitCode`, `error`, `config`, `log` (letzte 200 Zeilen der k6-Ausgabe) |
 
 ## Ablauf
 
 ```
-Parameter + Host-Allowlist prüfen (vor jedem Löschen)
+k6: Lauf anmelden (App validiert Parameter)
 pro Skalierung:
-    Datensatz einmal generieren (fixer Seed, nicht gemessen)
-    CustomerDocuments einmal mappen (nicht gemessen)
     pro Operation:
         pro Wiederholung (erst Warmups, dann gemessene):
             pro DB (Reihenfolge rotiert pro Wiederholung):
-                prepare: DB leeren, bei Update/Delete Datensatz neu einfügen   nicht gemessen
-                execute: die Operation                                          gemessen (System.nanoTime)
-                verify:  betroffene Datensätze + DB-Zustand prüfen             nicht gemessen
-Statistik → Report (k6 speichert CSV + JSON)
+                POST prepare: Host-Allowlist prüfen, Datensatz bereitstellen    nicht gemessen
+                              (fixer Seed, pro Skalierung einmal generiert + gemappt, in der App gehalten),
+                              DB leeren, bei Update/Delete Datensatz neu einfügen
+                GET  ping:    leerer Request                                     HTTP-Baseline (nur zur Einordnung)
+                POST execute: die Operation                                      GEMESSEN von k6 (res.timings.duration)
+                POST verify:  betroffene Datensätze + DB-Zustand prüfen         nicht gemessen
+k6: Statistik + CSV + JSON → ./benchmark-results/ und an die App (Frontend)
+POST finish: JSON-Schema wiederherstellen
 ```
 
-Schlägt die Prüfung fehl (z. B. fehlende Zeilen), endet der Lauf mit Status `FAILED`;
-bis dahin gemessene Werte bleiben im Report und werden trotzdem gespeichert.
+**Abbruch (Strg+C):** k6 meldet den Abbruch am Ende (`handleSummary` → `POST /tests/write/runs/abort` an
+`benchmark-app` und `REPORT_URL`), der Lauf steht dann auf `ABORTED` und das Frontend gibt die Start-Buttons
+wieder frei. Ergebnisdateien gibt es für abgebrochene Läufe nicht. Wird k6 hart beendet (z. B. `docker kill`),
+markiert die App den Lauf nach 15 Minuten ohne Meldung als `ABORTED` (eine einzelne Operation kann bei
+100.000 Kunden einige Minuten dauern, k6 meldet sich vor und nach jeder Messung).
+
+Schlägt die Prüfung fehl (z. B. fehlende Zeilen), endet der Lauf mit Status `FAILED` und k6 mit Exit-Code ≠ 0
+(Threshold `checks: rate==1`); bis dahin gemessene Werte bleiben im Report und werden trotzdem gespeichert.
+
+**Was die gemessene Zeit enthält:** `res.timings.duration` = Request senden + Warten auf die Antwort +
+Antwort empfangen (ohne Verbindungsaufbau). Also die DB-Operation **plus** HTTP, Spring-Dispatch und das
+Lesen des kleinen JSON-Bodys. Diesen Anteil zeigt die **HTTP-Baseline** (`GET /tests/write/ping` direkt vor
+jeder Messung, Spalte `httpBaselineMs`, im Docker-Netzwerk ca. 2–3 ms). Bei großen Operationen fällt er kaum
+ins Gewicht, bei sehr kurzen (Updates/Deletes mit 100 Kunden, wenige ms) macht er einen großen Teil aus –
+Unterschiede in dieser Größenordnung sind daher nicht aussagekräftig.
 
 ### Was genau gemessen wird
 
@@ -154,7 +200,7 @@ Placements, Katalog). Alle drei Varianten speichern logisch denselben Datensatz.
 - **Gleiche Daten:** ein Datensatz pro Skalierung aus dem Testdatengenerator (fixer Seed),
   dieselben Objekte für alle DBs und alle Wiederholungen. Mengengerüst siehe
   [testdatengenerator.md](testdatengenerator.md).
-- **Nicht gemessen:** Datengenerierung, Mapping auf `CustomerDocument`, App-Start, HTTP,
+- **Nicht gemessen:** Datengenerierung, Mapping auf `CustomerDocument`, App-Start, prepare/verify-Requests,
   Leeren der DB, Prüfung.
 - **Leere DB vor jeder Wiederholung:** `TRUNCATE` der Generator-Tabellen bzw. Drop der
   Collections. Die Mongo-Collections werden direkt danach leer neu angelegt, damit das Anlegen
@@ -194,9 +240,14 @@ k6 schreibt pro Lauf drei Dateien nach `./benchmark-results/`, Name `<mode>-<yyy
 
 | Datei | Inhalt |
 |-------|--------|
-| `insert-….csv`         | jede Einzelmessung. Spalten wie die k6-CSV aus #6/#7 (`id,database,scale,indexVariant,status,operation,durationMs`) plus `repetition,warmup,records`. `durationMs` mit 3 Nachkommastellen. |
-| `insert-…-summary.csv` | pro Operation, DB und Skalierung: `n,meanMs,medianMs,minMs,maxMs,stddevMs,records,recordsPerSecond` (ohne Warmups, Standardabweichung = Stichprobe). |
-| `insert-….json`        | kompletter Report: `config`, `status`, `environment` (DB-Versionen, Durability, Insert-Pfad), alle `measurements`, `summaries`. |
+| `insert-….csv`         | jede Einzelmessung. Spalten wie die k6-CSV aus #6/#7 (`id,database,scale,indexVariant,status,operation,durationMs`) plus `repetition,warmup,records,storageBytes,httpBaselineMs`. `durationMs` = von k6 gemessene Dauer des `execute`-Requests, 3 Nachkommastellen. |
+| `insert-…-summary.csv` | pro Operation, DB und Skalierung: `n,meanMs,medianMs,minMs,maxMs,stddevMs,records,recordsPerSecond,storageBytes` (ohne Warmups, Standardabweichung = Stichprobe). |
+
+**Speicherbedarf (`storageBytes`):** nach jedem Insert (`insert`, `insert-one`) ermittelt `/verify` (nicht
+gemessen) den Speicher des Datensatzes: PostgreSQL `pg_total_relation_size` (Tabelle + Indexe + TOAST) über alle
+Generator-Tabellen, MongoDB `collStats` → `size + totalIndexSize` (bei `mongo-ref` über alle `ref_*`-Collections).
+Bei Updates/Deletes bleibt die Spalte leer.
+| `insert-….json`        | kompletter Report: `config`, `status`, `environment` (DB-Versionen, Durability, Insert-Pfad), alle `measurements`, `summaries`, `baseline`. |
 
 ## Messumgebung: Host vs. Docker-Netzwerk
 
@@ -228,7 +279,6 @@ bewusst ein eigener Lauf, nutzt aber dieselben Bausteine, wo es die Anforderunge
   inkl. der `ref_*`-Collection-Namen
 - k6-Skript `k6/benchmark.js` (eigener `MODE=insert`) und die CSV-Spalten der Auswertung
   (`id,database,scale,indexVariant,status,operation,durationMs`)
-- Muster async-Start + Polling (wie `/tests/run` + `/tests/results`)
 
 **Bewusst getrennt:**
 
@@ -237,7 +287,7 @@ bewusst ein eigener Lauf, nutzt aber dieselben Bausteine, wo es die Anforderunge
 | Testdaten | `generateDocuments` (synthetisch, `Benchmarkstadt`) | Testdatengenerator (fixer Seed) | #8 verlangt den Generator; die Finds im Query-Benchmark hängen an `Benchmarkstadt` |
 | Reset | löscht nur `bench.user.*`, Seed-Daten bleiben | leert die DB komplett | Insert-Zeiten nur auf leerer DB vergleichbar |
 | PostgreSQL-Insert | JPA (`JpaPersistenceRepository`) | JDBC-Batch (`RelationalTestDataWriter`) | Entscheidung für #8: Treiber gegen Treiber |
-| Zeitmessung | ein Lauf, ganze ms | Warmups + Wiederholungen, ns-genau, Statistik | Anforderungen #8 |
+| Zeitmessung | in der App, ein Lauf, ganze ms | **in k6** (HTTP-Dauer von `execute`), Warmups + Wiederholungen, Statistik in k6 | Aufgabe: Tests mit k6 |
 
 **Für die Auswertung:** die INSERT-Zahlen für #8 kommen aus `MODE=insert`, nicht aus
 `insertBatchMs` des `BenchmarkRunner` (anderer Datensatz, anderer Pfad, keine Wiederholungen).

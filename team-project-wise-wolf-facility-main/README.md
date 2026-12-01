@@ -13,7 +13,10 @@ docker compose -f docker-compose.yml -f docker-compose.benchmark.yml run --rm k6
 ```
 
 Startet DBs + eine Benchmark-App und führt k6 im Docker-Netzwerk aus (Default `MODE=insert`,
-andere Modi über `MODE=benchmark|compare|crud`). Ergebnisse in `benchmark-results/`.
+`MODE=write` = Insert, Update mit/ohne Filter, Delete mit Filter; andere Modi über `MODE=benchmark|compare|crud`).
+Beim Write-Benchmark misst k6 jede Operation selbst (`k6/write.js`). Ergebnisse in `benchmark-results/`,
+die Läufe erscheinen zusätzlich im Frontend, wenn `docker compose up` läuft.
+Im Frontend lässt sich der Write-Benchmark auch direkt starten (das Backend ruft dann k6 auf).
 Ein normales `docker compose up` startet k6 nicht. Details: `docs/write-benchmark.md`.
 
 ## Dokumentation

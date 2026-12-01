@@ -7,7 +7,11 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * konfiguration eines write benchmark laufs = request body von POST /tests/write
+ * konfiguration eines write benchmark laufs = request body von POST /tests/write/runs
+ *
+ * k6 meldet damit einen lauf an (WriteRunStore), die app normalisiert + validiert die werte,
+ * k6 übernimmt die normalisierte config für seine schleifen. ungültig -> 400, k6 bricht ab,
+ * bevor eine db angefasst wird
  *
  * - alle felder optional, null -> default (insert, 3 dbs, 100/1000/100000,
  *   1 warmup + 5 wiederholungen)
@@ -87,6 +91,11 @@ public record BenchmarkConfig(List<String> operations, List<String> databases, L
 
     public boolean includesRelational() {
         return databases.contains("rel");
+    }
+
+    /** anzahl messungen = skalierungen x operationen x dbs x (warmups + wiederholungen) */
+    public int totalSteps() {
+        return scales.size() * operations.size() * databases.size() * (warmups + repetitions);
     }
 
     /** mongo, mongo-schema und mongo-ref liegen auf demselben mongo server */
