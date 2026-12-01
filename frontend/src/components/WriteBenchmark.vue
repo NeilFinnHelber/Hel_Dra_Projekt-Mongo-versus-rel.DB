@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { api, DATABASE_LABELS, type Database, type Operation } from '../api'
 import { useRuns } from '../runs'
+import { activeTab } from '../tab'
 
 // eine karte des write benchmarks (/tests/write). App.vue nutzt sie dreimal: insert, update, delete.
 // vor jeder messung wird die db geleert und neu befüllt, damit sich die tests nicht stören.
@@ -49,6 +50,7 @@ async function start() {
       warmups: warmups.value,
     })
     error.value = null
+    activeTab.value = 'results'
     await refresh()
   } catch (e) {
     error.value = String(e)

@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { api, type Database } from '../api'
 import { useRuns } from '../runs'
+import { activeTab } from '../tab'
 
 // teststeuerung über den bestehenden BenchmarkRunner (/tests/run, /tests/compare).
 // die läufe selbst zeigt RunHistory (gemeinsame liste aller benchmarks)
@@ -46,6 +47,7 @@ async function start() {
       }
     }
     error.value = null
+    activeTab.value = 'results'
     await refresh()
   } catch (e) {
     error.value = String(e)

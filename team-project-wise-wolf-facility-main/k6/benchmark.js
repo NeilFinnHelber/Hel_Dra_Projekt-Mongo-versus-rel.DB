@@ -204,7 +204,7 @@ export function setup() {
     ? csvList(__ENV.OPERATIONS)
     : MODE === 'insert'
       ? ['insert']
-      : ['insert', 'update-filter', 'update-all', 'delete-filter'];
+      : ['insert', 'insert-one', 'update-filter', 'update-all', 'delete-filter'];
   if (__ENV.DATABASES) body.databases = csvList(__ENV.DATABASES);
   if (__ENV.SCALES) body.scales = csvList(__ENV.SCALES).map(Number);
   if (__ENV.REPETITIONS) body.repetitions = Number(__ENV.REPETITIONS);
