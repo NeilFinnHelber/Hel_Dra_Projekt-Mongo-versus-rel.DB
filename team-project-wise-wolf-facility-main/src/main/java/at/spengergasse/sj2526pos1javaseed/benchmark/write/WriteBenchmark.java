@@ -172,8 +172,16 @@ public class WriteBenchmark {
                             long nanos = System.nanoTime() - t0;
 
                             long records = verify(operation, database, dataset, affected);
-                            // speicher des datensatzes, nur nach einem insert relevant (nicht gemessen)
-                            Long storage = operation.startsWith("insert") ? storageBytes(database) : null;
+                            // speicher des datensatzes, nur nach einem insert relevant (nicht gemessen).
+                            // fehler hier dürfen den lauf nicht abbrechen -> nullptr
+                            Long storage = null;
+                            if (operation.startsWith("insert")) {
+                                try {
+                                    storage = storageBytes(database);
+                                } catch (Exception e) {
+                                    log.warn("speicher für {} konnte nicht ermittelt werden: {}", database, e.getMessage());
+                                }
+                            }
 
                             BenchmarkMeasurement m = BenchmarkMeasurement.of(++id, operation, database, scale,
                                     repetition, warmup, nanos, records, startedAt, storage);

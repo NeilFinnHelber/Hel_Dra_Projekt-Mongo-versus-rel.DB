@@ -123,11 +123,11 @@ class BenchmarkCoreTest {
 
         assertThat(lines.getFirst())
                 .startsWith("id,database,scale,indexVariant,status,operation,durationMs")
-                .isEqualTo("id,database,scale,indexVariant,status,operation,durationMs,repetition,warmup,records");
+                .isEqualTo("id,database,scale,indexVariant,status,operation,durationMs,repetition,warmup,records,storageBytes");
         assertThat(lines).hasSize(4);
-        assertThat(lines.get(1)).isEqualTo("1,rel,100,false,FINISHED,insert,12.346,1,true,100");
-        assertThat(lines.get(3)).isEqualTo("3,mongo,100,false,FINISHED,insert,7.250,1,false,100");
-        assertThat(BenchmarkCsv.measurements(report())).endsWith("1,false,100\n").contains("\n1,rel,");
+        assertThat(lines.get(1)).isEqualTo("1,rel,100,false,FINISHED,insert,12.346,1,true,100,");
+        assertThat(lines.get(3)).isEqualTo("3,mongo,100,false,FINISHED,insert,7.250,1,false,100,");
+        assertThat(BenchmarkCsv.measurements(report())).endsWith("1,false,100,\n").contains("\n1,rel,");
     }
 
     @Test
