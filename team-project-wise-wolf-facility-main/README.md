@@ -18,3 +18,10 @@ Beim Write-Benchmark misst k6 jede Operation selbst (`k6/write.js`). Ergebnisse 
 die Läufe erscheinen zusätzlich im Frontend, wenn `docker compose up` läuft.
 Im Frontend lässt sich der Write-Benchmark auch direkt starten (das Backend ruft dann k6 auf).
 Ein normales `docker compose up` startet k6 nicht. Details: `docs/write-benchmark.md`.
+
+## Dokumentation
+
+- `docs/theorie.md` — schriftlicher Theorieteil (relational vs. MongoDB, eigene Ergebnisse)
+- `docs/auswertung.md` — alle Messergebnisse und Fazit
+- `docs/mongo-dokumentmodell.md`, `docs/mongo-referenzmodell.md` — die beiden MongoDB-Modelle
+- `docs/mongo-objectmapper.md` — warum Sync Driver + Jackson-Mapper (`MongoMapperBenefitTest`)

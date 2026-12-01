@@ -65,6 +65,11 @@ class WriteOperationsTest {
             }
             return ds.scale();
         }
+
+        @Override Long storageBytes(String db) {
+            calls.add("storage:" + db);
+            return 4096L;
+        }
     }
 
     private static WriteStep step(String op, String db, int scale) {
@@ -80,15 +85,45 @@ class WriteOperationsTest {
         RecordingOperations o = new RecordingOperations();
         Map<String, Object> info = o.prepare(step("update-all", "mongo", 10));
         long affected = o.execute(step("update-all", "mongo", 10));
-        long records = o.verify(verifyStep("update-all", "mongo", 10, affected));
+        Map<String, Object> result = o.verify(verifyStep("update-all", "mongo", 10, affected));
 
         assertThat(o.calls).containsExactly("prepare:update-all:mongo:10", "execute:update-all:mongo:10",
                 "verify:update-all:mongo:10");
         assertThat(affected).isEqualTo(10);
-        assertThat(records).isEqualTo(10);
+        // kein insert -> kein speicher
+        assertThat(result).containsEntry("records", 10L).containsEntry("storageBytes", null);
         assertThat(o.datasets.get(0)).isSameAs(o.datasets.get(1));
         assertThat(info).containsEntry("scale", 10).containsKeys("filterCity", "filterCustomers");
         verify(guard).assertTargetsAllowed(false, true);
+    }
+
+    @Test
+    void insert_variants_report_storage_after_verify() {
+        RecordingOperations o = new RecordingOperations();
+        for (String op : List.of("insert", "insert-one")) {
+            o.prepare(step(op, "mongo-ref", 10));
+            o.execute(step(op, "mongo-ref", 10));
+            assertThat(o.verify(verifyStep(op, "mongo-ref", 10, 10)))
+                    .containsEntry("records", 10L).containsEntry("storageBytes", 4096L);
+        }
+        assertThat(o.calls).containsExactly(
+                "prepare:insert:mongo-ref:10", "execute:insert:mongo-ref:10", "verify:insert:mongo-ref:10",
+                "storage:mongo-ref",
+                "prepare:insert-one:mongo-ref:10", "execute:insert-one:mongo-ref:10",
+                "verify:insert-one:mongo-ref:10", "storage:mongo-ref");
+    }
+
+    @Test
+    void storage_failure_does_not_fail_verify() {
+        RecordingOperations o = new RecordingOperations() {
+            @Override Long storageBytes(String db) {
+                throw new IllegalStateException("collStats nicht erlaubt");
+            }
+        };
+        o.prepare(step("insert", "rel", 10));
+        o.execute(step("insert", "rel", 10));
+        assertThat(o.verify(verifyStep("insert", "rel", 10, 10)))
+                .containsEntry("records", 10L).containsEntry("storageBytes", null);
     }
 
     @Test

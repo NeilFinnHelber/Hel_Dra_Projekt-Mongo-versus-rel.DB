@@ -5,7 +5,8 @@ Misst die schreibenden Operationen für **PostgreSQL** (`rel`), **MongoDB embedd
 
 | Operation | Was gemessen wird | betroffene Datensätze |
 |-----------|-------------------|-----------------------|
-| `insert`        | kompletten Datensatz in eine leere DB einfügen | alle Kunden |
+| `insert`        | kompletten Datensatz in eine leere DB einfügen (Batch: `insertMany` / JDBC-Batch) | alle Kunden |
+| `insert-one`    | wie `insert`, aber Datensatz für Datensatz (`insertOne` / einzeiliger JDBC-Insert, eigene Transaktion) | alle Kunden |
 | `update-filter` | Nachname aller Kunden der Filter-Stadt ändern | Kunden der Stadt |
 | `update-all`    | Nachname aller Kunden ändern | alle Kunden |
 | `delete-filter` | Kunden der Filter-Stadt löschen, inkl. Billings, Bestellungen, Placements | Kunden der Stadt |
@@ -118,7 +119,7 @@ aus der IDE – aus, weil die Zeiten dort durch die Port-Weiterleitung verfälsc
 |----------|--------|
 | `POST /tests/write/prepare` | Schritt (`operation`, `database`, `scale`, optional `seed`, `chunkSize`): Datensatz bereitstellen, DB leeren, bei Update/Delete neu befüllen. **nicht gemessen** |
 | `POST /tests/write/execute` | gleicher Schritt: nur die Operation, Antwort `{"affected": n}`. **von k6 gemessen**. Ohne direkt vorangehendes `prepare` für genau diesen Schritt → 409 |
-| `POST /tests/write/verify` | Schritt + `affected`: DB-Zustand prüfen, Antwort `{"records": n}`, Fehler → 409. **nicht gemessen** |
+| `POST /tests/write/verify` | Schritt + `affected`: DB-Zustand prüfen, Antwort `{"records": n, "storageBytes": b}` (Speicher nur nach Inserts, sonst `null`), Fehler → 409. **nicht gemessen** |
 | `GET /tests/write/ping` | leerer Request (204), k6 misst damit den HTTP-Anteil (Baseline) |
 | `GET /tests/write/environment?databases=…` | DB-Versionen, Durability, Schreibpfad |
 | `POST /tests/write/finish` | `{"databases": [...]}`: JSON-Schema auf `customers` wiederherstellen, Datensatz freigeben |
@@ -239,8 +240,13 @@ k6 schreibt pro Lauf drei Dateien nach `./benchmark-results/`, Name `<mode>-<yyy
 
 | Datei | Inhalt |
 |-------|--------|
-| `insert-….csv`         | jede Einzelmessung. Spalten wie die k6-CSV aus #6/#7 (`id,database,scale,indexVariant,status,operation,durationMs`) plus `repetition,warmup,records,httpBaselineMs`. `durationMs` = von k6 gemessene Dauer des `execute`-Requests, 3 Nachkommastellen. |
-| `insert-…-summary.csv` | pro Operation, DB und Skalierung: `n,meanMs,medianMs,minMs,maxMs,stddevMs,records,recordsPerSecond` (ohne Warmups, Standardabweichung = Stichprobe). |
+| `insert-….csv`         | jede Einzelmessung. Spalten wie die k6-CSV aus #6/#7 (`id,database,scale,indexVariant,status,operation,durationMs`) plus `repetition,warmup,records,storageBytes,httpBaselineMs`. `durationMs` = von k6 gemessene Dauer des `execute`-Requests, 3 Nachkommastellen. |
+| `insert-…-summary.csv` | pro Operation, DB und Skalierung: `n,meanMs,medianMs,minMs,maxMs,stddevMs,records,recordsPerSecond,storageBytes` (ohne Warmups, Standardabweichung = Stichprobe). |
+
+**Speicherbedarf (`storageBytes`):** nach jedem Insert (`insert`, `insert-one`) ermittelt `/verify` (nicht
+gemessen) den Speicher des Datensatzes: PostgreSQL `pg_total_relation_size` (Tabelle + Indexe + TOAST) über alle
+Generator-Tabellen, MongoDB `collStats` → `size + totalIndexSize` (bei `mongo-ref` über alle `ref_*`-Collections).
+Bei Updates/Deletes bleibt die Spalte leer.
 | `insert-….json`        | kompletter Report: `config`, `status`, `environment` (DB-Versionen, Durability, Insert-Pfad), alle `measurements`, `summaries`, `baseline`. |
 
 ## Messumgebung: Host vs. Docker-Netzwerk

@@ -30,12 +30,14 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 // prepare fügt bei 100.000 kunden den ganzen datensatz ein, delete auf rel dauert lange
 const LONG = '30m';
 
+// storageBytes = speicherbedarf nach einem insert (von /verify, nicht gemessen), sonst leer
 export const MEASUREMENT_HEADER =
-  'id,database,scale,indexVariant,status,operation,durationMs,repetition,warmup,records,httpBaselineMs';
+  'id,database,scale,indexVariant,status,operation,durationMs,repetition,warmup,records,storageBytes,httpBaselineMs';
 export const SUMMARY_HEADER =
-  'operation,database,scale,n,meanMs,medianMs,minMs,maxMs,stddevMs,records,recordsPerSecond';
+  'operation,database,scale,n,meanMs,medianMs,minMs,maxMs,stddevMs,records,recordsPerSecond,storageBytes';
 
-const ALL_OPERATIONS = ['insert', 'update-filter', 'update-all', 'delete-filter'];
+// insert-one = datensatz für datensatz (insertOne / einzeiliger jdbc insert) statt batch
+const ALL_OPERATIONS = ['insert', 'insert-one', 'update-filter', 'update-all', 'delete-filter'];
 
 function csvList(value) {
   return value.split(',').map((v) => v.trim()).filter((v) => v !== '');
@@ -98,6 +100,8 @@ export function summarize(measurements) {
   return [...groups.values()].map((group) => {
     const first = group[0];
     const s = stats(group.map((m) => m.durationMs));
+    // speicher ist pro datensatz konstant -> ersten vorhandenen wert der gruppe nehmen
+    const storage = group.map((m) => m.storageBytes).find((b) => b !== null && b !== undefined);
     return {
       operation: first.operation,
       database: first.database,
@@ -105,16 +109,18 @@ export function summarize(measurements) {
       ...s,
       records: first.records,
       recordsPerSecond: s.meanMs > 0 ? first.records / (s.meanMs / 1000) : 0,
+      storageBytes: storage === undefined ? null : storage,
     };
   });
 }
 
 const num = (v) => (v === null || v === undefined ? '' : v.toFixed(3));
+const int = (v) => (v === null || v === undefined ? '' : String(v));
 
 export function measurementsCsv(measurements) {
   const rows = measurements.map((m) =>
     [m.id, m.database, m.scale, false, 'FINISHED', m.operation, num(m.durationMs), m.repetition, m.warmup,
-      m.records, num(m.httpBaselineMs)].join(','),
+      m.records, int(m.storageBytes), num(m.httpBaselineMs)].join(','),
   );
   return [MEASUREMENT_HEADER, ...rows].join('\n') + '\n';
 }
@@ -122,7 +128,7 @@ export function measurementsCsv(measurements) {
 export function summaryCsv(summaries) {
   const rows = summaries.map((s) =>
     [s.operation, s.database, s.scale, s.n, num(s.meanMs), num(s.medianMs), num(s.minMs), num(s.maxMs),
-      num(s.stddevMs), s.records, num(s.recordsPerSecond)].join(','),
+      num(s.stddevMs), s.records, num(s.recordsPerSecond), int(s.storageBytes)].join(','),
   );
   return [SUMMARY_HEADER, ...rows].join('\n') + '\n';
 }
@@ -229,7 +235,8 @@ export function runWriteBenchmark(baseUrl, mode) {
 
             const m = {
               id: state.measurements.length + 1, operation, database, scale, repetition, warmup,
-              durationMs, records: ver.json('records'), httpBaselineMs: ping.timings.duration, startedAt,
+              durationMs, records: ver.json('records'), storageBytes: ver.json('storageBytes'),
+              httpBaselineMs: ping.timings.duration, startedAt,
             };
             state.measurements.push(m);
             state.completedSteps = state.measurements.length;

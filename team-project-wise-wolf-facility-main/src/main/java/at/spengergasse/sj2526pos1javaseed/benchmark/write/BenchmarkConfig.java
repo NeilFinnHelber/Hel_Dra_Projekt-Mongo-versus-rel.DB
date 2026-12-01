@@ -18,7 +18,7 @@ import java.util.Objects;
  * - wird im konstruktor validiert, ungültige werte -> IllegalArgumentException
  *   (bevor irgendeine db angefasst wird)
  *
- * @param operations  teilmenge von insert, update-filter, update-all, delete-filter
+ * @param operations  teilmenge von insert, insert-one, update-filter, update-all, delete-filter
  * @param databases   teilmenge von rel, mongo, mongo-schema, mongo-ref (einzeln wählbar);
  *                    mongo-schema = mongo embedded mit aktivem json-schema validator
  * @param scales      anzahl kunden pro datensatz, je 10 - 100.000
@@ -31,7 +31,7 @@ public record BenchmarkConfig(List<String> operations, List<String> databases, L
                               Integer repetitions, Integer warmups, Long seed, Integer chunkSize) {
 
     public static final List<String> SUPPORTED_OPERATIONS =
-            List.of("insert", "update-filter", "update-all", "delete-filter");
+            List.of("insert", "insert-one", "update-filter", "update-all", "delete-filter");
     public static final List<String> SUPPORTED_DATABASES = List.of("rel", "mongo", "mongo-schema", "mongo-ref");
     public static final List<String> DEFAULT_DATABASES = List.of("rel", "mongo", "mongo-ref");
     public static final List<Integer> DEFAULT_SCALES = List.of(100, 1000, 100_000);

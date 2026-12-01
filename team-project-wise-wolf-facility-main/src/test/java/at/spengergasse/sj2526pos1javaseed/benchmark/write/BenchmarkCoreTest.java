@@ -67,6 +67,7 @@ class BenchmarkCoreTest {
         assertThat(step.chunkSize()).isEqualTo(1000);
         assertThat(step.relational()).isFalse();
         assertThat(new WriteStep("insert", "rel", 10).relational()).isTrue();
+        assertThat(new WriteStep("INSERT-ONE", "mongo", 10).operation()).isEqualTo("insert-one");
     }
 
     @Test

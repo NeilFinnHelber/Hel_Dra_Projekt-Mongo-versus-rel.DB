@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { api, DATABASE_LABELS, type Database, type Operation } from '../api'
 import { useRuns } from '../runs'
+import { activeTab } from '../tab'
 
 // eine karte des write benchmarks. App.vue nutzt sie dreimal: insert, update, delete.
 // "starten" lässt das backend k6 aufrufen (POST /tests/write/k6) -> GEMESSEN WIRD IN K6,
@@ -61,6 +62,7 @@ async function start() {
       warmups: warmups.value,
     })
     error.value = null
+    activeTab.value = 'results'
     await refresh()
   } catch (e) {
     error.value = String(e)

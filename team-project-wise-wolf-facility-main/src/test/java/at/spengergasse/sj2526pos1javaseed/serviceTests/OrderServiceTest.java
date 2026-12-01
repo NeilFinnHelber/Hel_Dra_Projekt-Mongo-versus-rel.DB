@@ -123,8 +123,22 @@ public class OrderServiceTest {
     }
 
     @Test
-    void deleteOrder_calls_deleteById() {
+    void deleteOrder_loads_entity_and_deletes_it() {
+        // service lädt die entity erst, damit cascades (order_placement) korrekt laufen
+        Order order = buildOrder(1L);
+        when(orderRepository.findById(new OrderId(1L))).thenReturn(Optional.of(order));
+
         orderService.deleteOrder(new OrderId(1L));
-        verify(orderRepository).deleteById(new OrderId(1L));
+
+        verify(orderRepository).delete(order);
+    }
+
+    @Test
+    void deleteOrder_does_nothing_when_not_found() {
+        when(orderRepository.findById(new OrderId(99L))).thenReturn(Optional.empty());
+
+        orderService.deleteOrder(new OrderId(99L));
+
+        verify(orderRepository, never()).delete(any());
     }
 }

@@ -32,7 +32,7 @@ import java.util.concurrent.CompletableFuture;
  * schritte (body = WriteStep), k6 ruft pro messung alle drei hintereinander auf:
  * POST /tests/write/prepare     nicht gemessen: db leeren, ggf. datensatz neu einfügen
  * POST /tests/write/execute     von k6 gemessen: nur die operation -> {"affected": n}
- * POST /tests/write/verify      nicht gemessen: db zustand prüfen -> {"records": n}, fehler -> 409
+ * POST /tests/write/verify      nicht gemessen: db zustand prüfen -> {"records": n, "storageBytes": b|null}, fehler -> 409
  * GET  /tests/write/ping        leerer request, k6 misst damit den http anteil (baseline)
  * GET  /tests/write/environment?databases=rel,mongo   db versionen + durability
  * POST /tests/write/finish      {"databases": [...]} json-schema wiederherstellen, datensatz freigeben
@@ -96,8 +96,8 @@ public class WriteBenchmarkController {
     }
 
     @PostMapping("/verify")
-    public Map<String, Long> verify(@RequestBody WriteStep step) {
-        return Map.of("records", operations.verify(step));
+    public Map<String, Object> verify(@RequestBody WriteStep step) {
+        return operations.verify(step);
     }
 
     @GetMapping("/ping")

@@ -54,7 +54,10 @@ class WriteBenchmarkControllerTest {
     void prepare_execute_verify() throws Exception {
         when(operations.prepare(any())).thenReturn(Map.of("scale", 100, "filterCity", "Wien"));
         when(operations.execute(any())).thenReturn(100L);
-        when(operations.verify(any())).thenReturn(100L);
+        java.util.Map<String, Object> verified = new java.util.LinkedHashMap<>();
+        verified.put("records", 100L);
+        verified.put("storageBytes", 2048L);
+        when(operations.verify(any())).thenReturn(verified);
 
         mockMvc.perform(post("/tests/write/prepare").contentType(MediaType.APPLICATION_JSON).content(STEP))
                 .andExpect(status().isOk())
@@ -65,7 +68,8 @@ class WriteBenchmarkControllerTest {
         mockMvc.perform(post("/tests/write/verify").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"operation\":\"update-all\",\"database\":\"mongo\",\"scale\":100,\"affected\":100}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.records").value(100));
+                .andExpect(jsonPath("$.records").value(100))
+                .andExpect(jsonPath("$.storageBytes").value(2048));
 
         verify(operations).execute(argThat(s -> s.operation().equals("update-all") && s.database().equals("mongo")
                 && s.scale() == 100 && s.seed() == 42L && s.chunkSize() == 1000));

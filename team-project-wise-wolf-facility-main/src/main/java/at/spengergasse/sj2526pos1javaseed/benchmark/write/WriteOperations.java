@@ -44,7 +44,8 @@ import java.util.Map;
  * zwischen den aufrufen im speicher gehalten, damit execute nichts generieren muss.
  *
  * operationen (filter = häufigste stadt im datensatz, BenchmarkDataset.filterCity):
- *   insert         kompletten datensatz einfügen
+ *   insert         kompletten datensatz einfügen (insertMany / jdbc batch)
+ *   insert-one     wie insert, aber datensatz für datensatz (insertOne / einzeiliger jdbc insert)
  *   update-filter  nachname aller kunden der stadt ändern
  *   update-all     nachname aller kunden ändern
  *   delete-filter  kunden der stadt löschen, inkl. billings, bestellungen und placements
@@ -147,18 +148,35 @@ public class WriteOperations {
     }
 
     /**
-     * nicht gemessen: prüft den db zustand gegen den datensatz, sonst IllegalStateException
+     * nicht gemessen: prüft den db zustand gegen den datensatz, sonst IllegalStateException.
+     * nach einem insert zusätzlich den speicherbedarf des datensatzes (storageBytes)
      *
-     * @return anzahl betroffener kunden (spalte records im export)
+     * @return records = anzahl betroffener kunden (spalte records im export),
+     *         storageBytes = speicher in bytes (nur bei insert-operationen, sonst null)
      */
-    public synchronized long verify(WriteStep step) {
+    public synchronized Map<String, Object> verify(WriteStep step) {
         if (step.affected() == null) {
             throw new IllegalArgumentException("affected fehlt (antwort von /execute mitschicken)");
         }
         if (dataset == null || !datasetMatches(dataset, step)) {
             throw new IllegalStateException("kein vorbereiteter datensatz für " + key(step));
         }
-        return check(step.operation(), step.database(), dataset, step.affected());
+        long records = check(step.operation(), step.database(), dataset, step.affected());
+
+        // speicher des datensatzes, nur nach einem insert relevant (nicht gemessen).
+        // fehler hier dürfen den lauf nicht abbrechen -> null
+        Long storage = null;
+        if (step.operation().startsWith("insert")) {
+            try {
+                storage = storageBytes(step.database());
+            } catch (Exception e) {
+                log.warn("speicher für {} konnte nicht ermittelt werden: {}", step.database(), e.getMessage());
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("records", records);
+        result.put("storageBytes", storage);
+        return result;
     }
 
     /**
@@ -219,7 +237,8 @@ public class WriteOperations {
             case "mongo-ref" -> refWriter.wipe();
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         }
-        if (!"insert".equals(operation)) {
+        // insert-varianten brauchen keinen vorab datensatz (prepare füllt nur für update/delete)
+        if (!operation.startsWith("insert")) {
             insertAll(database, dataset);
         }
     }
@@ -228,6 +247,10 @@ public class WriteOperations {
         return switch (operation) {
             case "insert" -> {
                 insertAll(database, dataset);
+                yield dataset.scale();
+            }
+            case "insert-one" -> {
+                insertOneByOne(database, dataset);
                 yield dataset.scale();
             }
             case "update-filter" -> updateByCity(database, dataset.filterCity());
@@ -240,7 +263,7 @@ public class WriteOperations {
     long check(String operation, String database, BenchmarkDataset dataset, long affected) {
         long filtered = dataset.filterCustomers().size();
         switch (operation) {
-            case "insert" -> {
+            case "insert", "insert-one" -> {
                 assertCounts(database, expectedAfterInsert(database, dataset), actualCounts(database));
                 return dataset.scale();
             }
@@ -288,6 +311,34 @@ public class WriteOperations {
                 refWriter.writeCatalog(dataset.stores());
                 for (List<CustomerDocument> docs : BenchmarkDataset.chunks(dataset.documents(), chunk)) {
                     refWriter.writeDocuments(docs);
+                }
+            }
+            default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
+        }
+    }
+
+    /**
+     * insert-one: jeder datensatz einzeln (insertOne / einzeiliger jdbc insert in
+     * eigener transaktion). der katalog wird wie bei insert vorab einmal geschrieben,
+     * er ist shared data und bei beiden varianten identisch
+     */
+    private void insertOneByOne(String database, BenchmarkDataset dataset) {
+        switch (database) {
+            case "rel" -> {
+                relWriter.writeCatalog(dataset.catalog());
+                for (TestData.Customer customer : dataset.customers()) {
+                    relWriter.writeCustomers(List.of(customer));
+                }
+            }
+            case "mongo", "mongo-schema" -> {
+                for (CustomerDocument doc : dataset.documents()) {
+                    mongoRepository.insert(doc);
+                }
+            }
+            case "mongo-ref" -> {
+                refWriter.writeCatalog(dataset.stores());
+                for (CustomerDocument doc : dataset.documents()) {
+                    refWriter.writeDocuments(List.of(doc));
                 }
             }
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
@@ -345,6 +396,46 @@ public class WriteOperations {
                 .projection(Projections.include("_id"))
                 .forEach(d -> ids.add(((Number) d.get("_id")).longValue()));
         return ids;
+    }
+
+    // ---------- speicher ----------
+
+    /**
+     * speicherbedarf des gerade eingefügten datensatzes in bytes
+     *
+     * - rel: pg_total_relation_size (tabelle + indexes + toast) über alle
+     *   generator tabellen
+     * - mongo/mongo-schema: collStats -> size + totalIndexSize
+     *   (size = unkomprimierte logical size; storageSize würde den
+     *   wiredtiger cachestand abbilden und unmittelbar nach dem insert
+     *   viel zu klein ausfallen, bis der nächste checkpoint läuft)
+     * - mongo-ref: summe über alle ref_* collections
+     */
+    Long storageBytes(String database) {
+        return switch (database) {
+            case "rel" -> jdbcTemplate.queryForObject("""
+                    select coalesce(sum(pg_total_relation_size(c.oid)), 0)
+                    from pg_class c
+                    join pg_namespace n on n.oid = c.relnamespace
+                    where n.nspname = 'public' and c.relname in (%s)
+                    """.formatted(String.join(", ",
+                            RelationalTestDataWriter.TABLES.stream().map(t -> "'" + t + "'").toList())),
+                    Long.class);
+            case "mongo", "mongo-schema" -> collectionStorage(MongoCustomerRepository.COLLECTION_NAME);
+            case "mongo-ref" -> MongoReferencedRepository.ALL_COLLECTIONS.stream()
+                    .mapToLong(this::collectionStorage).sum();
+            default -> null;
+        };
+    }
+
+    private long collectionStorage(String name) {
+        Document stats = mongoDatabase.runCommand(new Document("collStats", name));
+        return number(stats, "size") + number(stats, "totalIndexSize");
+    }
+
+    private static long number(Document doc, String key) {
+        Object v = doc.get(key);
+        return v instanceof Number n ? n.longValue() : 0;
     }
 
     // ---------- prüfen ----------
