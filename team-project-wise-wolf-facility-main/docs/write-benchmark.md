@@ -47,9 +47,10 @@ Was dabei passiert (`docker-compose.benchmark.yml`):
    (`grafana/k6:2.4.0`, `MODE=insert` wenn nichts gesetzt ist; `MODE=write` für alle Operationen).
 4. Die Ergebnisdateien landen in `./benchmark-results/`.
 
-> **Linux:** Fehlt `./benchmark-results/`, legt Docker den Ordner als `root` an, und k6 (läuft im Container
-> nicht als root) kann die Dateien nicht schreiben (`permission denied` am Ende des Laufs, die Läufe im
-> Frontend sind trotzdem da). Abhilfe: `run --rm --user root k6` oder den Ordner beschreibbar machen.
+Auch aus dem Frontend gestartete Läufe landen in `./benchmark-results/` (der Ordner ist in den `app`-Container
+gemountet). `app` und `k6` laufen als Host-User (`HOST_UID`/`HOST_GID`, Default `1000:1000`), damit die Dateien
+unter Linux dir gehören. Ist deine User-ID eine andere (`id -u`), vor dem Start setzen, z. B.
+`export HOST_UID=$(id -u) HOST_GID=$(id -g)`. Unter Docker Desktop (Windows/macOS) spielt das keine Rolle.
 
 Danach läuft `benchmark-app` weiter (nur im Docker-Netzwerk erreichbar); weitere Läufe starten
 dadurch sofort. Stoppen mit `docker stop benchmark_app`.

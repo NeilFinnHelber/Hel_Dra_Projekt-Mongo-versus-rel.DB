@@ -32,6 +32,12 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: whitewolf_app
+    # als host-user laufen: ergebnisdateien in ./benchmark-results gehören dir (linux), unter
+    # docker desktop (windows/mac) egal. anderer user: HOST_UID/HOST_GID setzen (id -u / id -g)
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    volumes:
+      # aus dem frontend gestartete k6 läufe (K6Launcher) schreiben hierher, wie der cli k6 container
+      - ./benchmark-results:/app/benchmark-results
     ports:
       - "8080:8080"
     environment:
@@ -48,6 +54,7 @@ services:
       APP_TESTDATA_ENDPOINT_ENABLED: "true"
       APP_MONGODB_URI: mongodb://mongo:27017
       APP_MONGODB_DATABASE: videothek
+      APP_K6_WORK_DIR: /app/benchmark-results
     depends_on:
       postgres:
         condition: service_healthy
