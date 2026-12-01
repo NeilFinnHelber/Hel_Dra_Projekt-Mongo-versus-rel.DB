@@ -1,8 +1,9 @@
 // k6 benchmark/load tests fuer die rest api
 //
-// zwei modi per env var MODE:
-// - benchmark: triggert POST /tests/run + pollt /tests/results
-//   misst die serverseitigen operation zeiten (insertBatch, findAll, ...)
+// modi per env var MODE:
+// - benchmark / compare: triggert POST /tests/run bzw. /tests/compare + pollt /tests/results
+//   (query benchmark, misst serverseitig: insertBatch, findAll, ...)
+// - insert / write: write benchmark, K6 MISST jede operation selbst (siehe write.js)
 // - crud: klassischer http load test auf /items (create, get, list, update, delete)
 //
 // aufruf im docker-netzwerk (empfohlen, keine lokale k6 installation noetig):
@@ -23,6 +24,7 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { textSummary } from 'https://jslib.k6.io/k6-summary/0.0.3/index.js';
+import { abortWriteRuns, runWriteBenchmark } from './write.js';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const MODE = __ENV.MODE || 'benchmark';
@@ -55,7 +57,8 @@ const INSERT_OPTIONS = {
     },
   },
   thresholds: {
-    http_req_failed: ['rate<0.01'],
+    // verify fehlgeschlagen -> exit code != 0
+    checks: ['rate==1'],
   },
 };
 
@@ -181,76 +184,18 @@ export function compareFlow() {
 }
 
 // ---------- write modus (MODE=insert / MODE=write) ----------
-// startet den write benchmark (POST /tests/write) und pollt GET /tests/write/{id}.
 // MODE=insert -> nur insert, MODE=write -> alle operationen (oder OPERATIONS=...).
-// gemessen wird serverseitig (leere db, warmups + wiederholungen), k6 startet nur und speichert.
-// braucht app.testdata.endpoint-enabled=true in der app (endpoint leert die dbs).
+// GEMESSEN WIRD HIER IN K6 (k6/write.js): pro messung prepare -> execute (gemessen) -> verify,
+// die app führt nur die schritte aus. braucht app.testdata.endpoint-enabled=true (leert die dbs).
 //
 // laeuft komplett in setup(): handleSummary sieht keine variablen, die waehrend des tests
 // gesetzt werden, aber den rueckgabewert von setup() als data.setup_data
-
-function csvList(value) {
-  return value.split(',').map((v) => v.trim()).filter((v) => v !== '');
-}
 
 export function setup() {
   if (!WRITE_MODE) {
     return null;
   }
-
-  // nur gesetzte env vars mitschicken, rest = server defaults
-  const body = {};
-  body.operations = __ENV.OPERATIONS
-    ? csvList(__ENV.OPERATIONS)
-    : MODE === 'insert'
-      ? ['insert']
-      : ['insert', 'update-filter', 'update-all', 'delete-filter'];
-  if (__ENV.DATABASES) body.databases = csvList(__ENV.DATABASES);
-  if (__ENV.SCALES) body.scales = csvList(__ENV.SCALES).map(Number);
-  if (__ENV.REPETITIONS) body.repetitions = Number(__ENV.REPETITIONS);
-  if (__ENV.WARMUPS) body.warmups = Number(__ENV.WARMUPS);
-  if (__ENV.SEED) body.seed = Number(__ENV.SEED);
-  if (__ENV.CHUNK_SIZE) body.chunkSize = Number(__ENV.CHUNK_SIZE);
-
-  const res = http.post(`${BASE_URL}/tests/write`, JSON.stringify(body), { headers: JSON_HEADERS });
-  check(res, { 'write started (202)': (r) => r.status === 202 });
-  if (res.status !== 202) {
-    console.error(`tests/insert failed: ${res.status} ${res.body}`);
-    return null;
-  }
-
-  let report = res.json();
-  const id = report.id;
-  console.log(`write benchmark ${id} gestartet: ${JSON.stringify(report.config)} -> ${report.totalSteps} messungen`);
-
-  const deadline = Date.now() + MAX_WAIT_S * 1000;
-  while (report.status === 'RUNNING' && Date.now() < deadline) {
-    sleep(POLL_S);
-    const r = http.get(`${BASE_URL}/tests/write/${id}`);
-    check(r, { 'write report ok': (x) => x.status === 200 });
-    if (r.status === 200) {
-      report = r.json();
-      console.log(`write ${id}: ${report.completedSteps}/${report.totalSteps} messungen`);
-    }
-  }
-
-  if (report.status === 'RUNNING') {
-    console.error(`write ${id} timeout nach ${MAX_WAIT_S}s`);
-    return null;
-  }
-  if (report.status === 'FAILED') {
-    console.error(`write ${id} FAILED: ${report.error}`);
-  }
-
-  (report.summaries || []).forEach((s) => {
-    console.log(`${s.operation} ${s.database} scale=${s.scale}: mean ${s.meanMs.toFixed(3)} ms, median ${s.medianMs.toFixed(3)} ms (n=${s.n})`);
-  });
-
-  return {
-    report: report,
-    measurementsCsv: http.get(`${BASE_URL}/tests/write/${id}/measurements.csv`).body,
-    summaryCsv: http.get(`${BASE_URL}/tests/write/${id}/summary.csv`).body,
-  };
+  return runWriteBenchmark(BASE_URL, MODE);
 }
 
 // eigentliche arbeit passiert in setup()
@@ -363,6 +308,10 @@ export function handleSummary(data) {
   if (WRITE_MODE) {
     const out = { stdout: textSummary(data, { indent: ' ', enableColors: true }) };
     const insert = data.setup_data;
+    // kein ergebnis aus setup() = k6 wurde abgebrochen (strg+c): läufe nicht ewig RUNNING lassen
+    if (!insert) {
+      abortWriteRuns(BASE_URL);
+    }
     if (insert && insert.report) {
       const base = insertFileBase(insert.report);
       out[`${base}.csv`] = insert.measurementsCsv;

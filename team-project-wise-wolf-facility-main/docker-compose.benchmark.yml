@@ -53,6 +53,9 @@ services:
     command: ["run", "/scripts/benchmark.js"]
     environment:
       BASE_URL: http://benchmark-app:8080
+      # write benchmark: laeufe zusaetzlich an den app-service melden, damit das frontend sie anzeigt
+      # (best effort, laeuft app nicht, gibt es nur eine warnung)
+      REPORT_URL: ${REPORT_URL:-http://app:8080}
       MODE: ${MODE:-insert}
       # write benchmark (MODE=insert / MODE=write)
       OPERATIONS: ${OPERATIONS:-}
