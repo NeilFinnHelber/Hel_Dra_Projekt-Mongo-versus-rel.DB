@@ -171,6 +171,15 @@ onMounted(refresh)
           :max="entry.run.totalSteps"
         ></progress>
         <p v-if="entry.run.error" class="error">{{ entry.run.error }}</p>
+        <p class="hint">
+          Gemessen von k6 (HTTP-Aufruf der Operation{{
+            entry.run.environment?.k6Source === 'frontend' ? ', aus dem Frontend gestartet' : entry.run.environment?.k6Source === 'cli' ? ', über docker compose gestartet' : ''
+          }}).
+          <template v-if="entry.run.baseline">
+            Leerer Request zum Vergleich (HTTP-Anteil): Mittelwert {{ fmt(entry.run.baseline.meanMs) }} ms,
+            Median {{ fmt(entry.run.baseline.medianMs) }} ms.
+          </template>
+        </p>
         <div v-if="writeRows(entry.run).length > 0" class="table-wrap">
           <table>
             <thead>
@@ -209,7 +218,7 @@ onMounted(refresh)
             </tbody>
           </table>
         </div>
-        <p v-if="entry.run.status !== 'RUNNING'" class="downloads">
+        <p v-if="entry.run.status !== 'RUNNING' && entry.run.finishedAt" class="downloads">
           <a :href="`/tests/write/${entry.run.id}/summary.csv`" download>summary.csv</a>
           <a :href="`/tests/write/${entry.run.id}/measurements.csv`" download>measurements.csv</a>
           <a :href="`/tests/write/${entry.run.id}`" target="_blank">JSON</a>

@@ -33,7 +33,7 @@ export interface BenchmarkResult {
 /** schreib-operationen des write benchmarks (filter = häufigste stadt im datensatz) */
 export type Operation = 'insert' | 'update-filter' | 'update-all' | 'delete-filter'
 
-/** body von POST /tests/write (write benchmark), alles optional -> backend defaults */
+/** config eines write-laufs (von k6 über POST /tests/write/runs gemeldet) */
 export interface WriteConfig {
   operations?: Operation[]
   databases?: Database[]
@@ -57,17 +57,35 @@ export interface WriteSummary {
   recordsPerSecond: number
 }
 
-/** BenchmarkReport aus GET /tests/write/{id} */
+/** write-lauf aus GET /tests/write/{id}; gemessen und ausgewertet von k6 (k6/write.js) */
 export interface WriteReport {
   id: number
   startedAt: string
-  status: 'RUNNING' | 'FINISHED' | 'FAILED'
+  finishedAt?: string
+  /** ABORTED = k6 abgebrochen (strg+c) oder seit 15 min keine meldung */
+  status: 'RUNNING' | 'FINISHED' | 'FAILED' | 'ABORTED'
   error: string | null
   config: Required<WriteConfig> & { seed: number; chunkSize: number }
   completedSteps: number
   totalSteps: number
   environment: Record<string, string>
   summaries: WriteSummary[]
+  /** dauer eines leeren requests (http anteil jeder messung), erst am ende des laufs gesetzt */
+  baseline?: { n: number; meanMs: number; medianMs: number; minMs: number; maxMs: number } | null
+}
+
+/** GET /tests/write/k6: vom backend gestarteter k6 prozess (write benchmark aus dem frontend) */
+export interface K6Status {
+  /** k6 im backend vorhanden (nur im app-container) */
+  available: boolean
+  running: boolean
+  startedAt: string | null
+  finishedAt: string | null
+  exitCode: number | null
+  error: string | null
+  config: (Required<WriteConfig> & { seed: number; chunkSize: number }) | null
+  /** letzte zeilen der k6 ausgabe */
+  log: string[]
 }
 
 /** ergebnis von POST /tests/schema: gültiges dokument angenommen, ungültige abgelehnt? */
@@ -123,9 +141,6 @@ export const api = {
 
   results: () => request<BenchmarkResult[]>('GET', '/tests/results'),
 
-  /** write benchmark: insert / update / delete, vor jeder messung neu befüllt, warmups + wiederholungen, statistik */
-  startWrite: (config: WriteConfig) => request<WriteReport>('POST', '/tests/write', config),
-
   writeReport: (id: number) => request<WriteReport>('GET', `/tests/write/${id}`),
 
   /** json-schema der customers collection */
@@ -134,20 +149,19 @@ export const api = {
   /** prüft auf einer temporären collection, ob mongodb ungültige dokumente ablehnt */
   schemaCheck: () => request<SchemaCheckResult>('POST', '/tests/schema'),
 
-  /** alle write-läufe seit dem backend start (neueste zuerst) */
+  /** write benchmark mit k6 starten: das backend ruft k6 auf, k6 misst und meldet den lauf (writeReports) */
+  startK6: (config: WriteConfig) => request<K6Status>('POST', '/tests/write/k6', config),
+
+  k6Status: () => request<K6Status>('GET', '/tests/write/k6'),
+
+  /** alle write-läufe, die k6 seit dem backend start gemeldet hat (neueste zuerst) */
   writeReports: () => request<WriteReport[]>('GET', '/tests/write'),
 
   /**
    * gibt es /tests/write? (nur wenn das backend mit app.testdata.endpoint-enabled=true läuft,
-   * z. b. im app-container). ungültige config -> 400 vom endpoint, ohne dass etwas passiert;
-   * fehlt der endpoint -> 404
+   * z. b. im app-container); fehlt der endpoint -> 404
    */
-  writeAvailable: async () =>
-    (await fetch('/tests/write', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ repetitions: 0 }),
-    })).status === 400,
+  writeAvailable: async () => (await fetch('/tests/write/ping')).ok,
 
   /** erste `limit` dokumente der customers collection */
   items: (limit: number) => request<CustomerDocument[]>('GET', `/items?limit=${limit}`),
