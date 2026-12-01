@@ -2,27 +2,16 @@ package at.spengergasse.sj2526pos1javaseed.benchmark.write;
 
 import at.spengergasse.sj2526pos1javaseed.nosql.ref.MongoReferencedRepository;
 import at.spengergasse.sj2526pos1javaseed.testdata.RelationalTestDataWriter;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.within;
 
-/** config validierung, statistik, csv/json format, datensatz */
+/** config + schritt validierung, ablage der k6 läufe, datensatz (statistik + csv macht k6/write.js) */
 class BenchmarkCoreTest {
-
-    private static BenchmarkMeasurement m(long id, String db, int scale, int rep, boolean warmup, double ms) {
-        return BenchmarkMeasurement.of(id, "insert", db, scale, rep, warmup, (long) (ms * 1_000_000), scale,
-                Instant.parse("2026-11-28T10:00:00Z"));
-    }
 
     // ---------- config ----------
 
@@ -67,97 +56,100 @@ class BenchmarkCoreTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    // ---------- statistik ----------
+    // ---------- einzelner schritt (prepare / execute / verify) ----------
 
     @Test
-    void summary_excludes_warmups_and_computes_statistics() {
-        List<BenchmarkSummary> summaries = BenchmarkSummary.of(List.of(
-                m(1, "rel", 100, 1, true, 999),
-                m(2, "rel", 100, 1, false, 10),
-                m(3, "rel", 100, 2, false, 20),
-                m(4, "rel", 100, 3, false, 30),
-                m(5, "rel", 100, 4, false, 40),
-                m(6, "mongo", 100, 1, false, 5)));
-
-        assertThat(summaries).hasSize(2);
-        BenchmarkSummary rel = summaries.getFirst();
-        assertThat(rel.database()).isEqualTo("rel");
-        assertThat(rel.n()).isEqualTo(4);
-        assertThat(rel.meanMs()).isCloseTo(25, within(1e-9));
-        assertThat(rel.medianMs()).isCloseTo(25, within(1e-9));
-        assertThat(rel.minMs()).isCloseTo(10, within(1e-9));
-        assertThat(rel.maxMs()).isCloseTo(40, within(1e-9));
-        // stichprobe: sqrt(((15²+5²)*2)/3)
-        assertThat(rel.stddevMs()).isCloseTo(Math.sqrt(500.0 / 3), within(1e-9));
-        assertThat(rel.recordsPerSecond()).isCloseTo(100 / 0.025, within(1e-6));
-
-        BenchmarkSummary mongo = summaries.get(1);
-        assertThat(mongo.n()).isEqualTo(1);
-        assertThat(mongo.medianMs()).isCloseTo(5, within(1e-9));
-        assertThat(mongo.stddevMs()).isZero();
+    void step_normalizes_and_defaults() {
+        WriteStep step = new WriteStep(" UPDATE-ALL ", "Mongo-Ref", 100, null, null, null);
+        assertThat(step.operation()).isEqualTo("update-all");
+        assertThat(step.database()).isEqualTo("mongo-ref");
+        assertThat(step.seed()).isEqualTo(42L);
+        assertThat(step.chunkSize()).isEqualTo(1000);
+        assertThat(step.relational()).isFalse();
+        assertThat(new WriteStep("insert", "rel", 10).relational()).isTrue();
     }
 
     @Test
-    void summary_median_odd_count() {
-        List<BenchmarkSummary> s = BenchmarkSummary.of(List.of(
-                m(1, "rel", 10, 1, false, 30), m(2, "rel", 10, 2, false, 10), m(3, "rel", 10, 3, false, 100)));
-        assertThat(s.getFirst().medianMs()).isCloseTo(30, within(1e-9));
+    void step_rejects_invalid_values() {
+        assertThatThrownBy(() -> new WriteStep("truncate", "rel", 100))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("truncate");
+        assertThatThrownBy(() -> new WriteStep("insert", "oracle", 100))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("oracle");
+        assertThatThrownBy(() -> new WriteStep("insert", "rel", 5))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new WriteStep("insert", "rel", null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new WriteStep("insert", "rel", 100, 1L, 0, null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
-    // ---------- csv / json ----------
+    // ---------- läufe von k6 (WriteRunStore) ----------
 
-    private static BenchmarkReport report() {
-        BenchmarkReport report = new BenchmarkReport(7,
-                new BenchmarkConfig(null, List.of("rel", "mongo"), List.of(100), 2, 1, 42L, 1000));
-        report.setEnvironment(Map.of("mongoWriteConcernClient", "WriteConcern{w=null}"));
-        report.add(m(1, "rel", 100, 1, true, 12.3456));
-        report.add(m(2, "rel", 100, 1, false, 10.5));
-        report.add(m(3, "mongo", 100, 1, false, 7.25));
-        report.finish();
-        return report;
+    @Test
+    void run_store_keeps_k6_results_and_protects_fixed_fields() {
+        WriteRunStore store = new WriteRunStore();
+        Map<String, Object> created = store.create(
+                new BenchmarkConfig(List.of("insert", "update-all"), List.of("rel", "mongo"), List.of(10, 20), 3, 1, 1L, 10));
+        long id = (Long) created.get("id");
+        assertThat(created).containsEntry("status", "RUNNING").containsEntry("totalSteps", 2 * 2 * 2 * 4)
+                .containsEntry("completedSteps", 0);
+
+        Map<String, Object> update = new java.util.HashMap<>();
+        update.put("status", "FINISHED");
+        update.put("completedSteps", 32);
+        update.put("id", 999);
+        update.put("totalSteps", 1);
+        update.put("measurementsCsv", "id,database\n");
+        update.put("summaryCsv", "operation\n");
+        Map<String, Object> after = store.update(id, update).orElseThrow();
+
+        assertThat(after).containsEntry("id", id).containsEntry("totalSteps", 32)
+                .containsEntry("status", "FINISHED").containsEntry("completedSteps", 32)
+                .doesNotContainKeys("measurementsCsv", "summaryCsv");
+        assertThat(store.measurementsCsv(id)).contains("id,database\n");
+        assertThat(store.summaryCsv(id)).contains("operation\n");
+        assertThat(store.update(id + 1, update)).isEmpty();
     }
 
     @Test
-    void csv_keeps_k6_columns_and_every_measurement() {
-        List<String> lines = BenchmarkCsv.measurementLines(report());
+    void run_store_aborts_running_runs_on_request_and_after_silence() {
+        java.util.concurrent.atomic.AtomicReference<java.time.Instant> now =
+                new java.util.concurrent.atomic.AtomicReference<>(java.time.Instant.parse("2026-12-01T10:00:00Z"));
+        java.time.Clock clock = new java.time.Clock() {
+            @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public java.time.Instant instant() { return now.get(); }
+        };
+        WriteRunStore store = new WriteRunStore(clock);
+        long finished = (Long) store.create(BenchmarkConfig.defaults()).get("id");
+        store.update(finished, Map.of("status", "FINISHED"));
+        long running = (Long) store.create(BenchmarkConfig.defaults()).get("id");
 
-        assertThat(lines.getFirst())
-                .startsWith("id,database,scale,indexVariant,status,operation,durationMs")
-                .isEqualTo("id,database,scale,indexVariant,status,operation,durationMs,repetition,warmup,records");
-        assertThat(lines).hasSize(4);
-        assertThat(lines.get(1)).isEqualTo("1,rel,100,false,FINISHED,insert,12.346,1,true,100");
-        assertThat(lines.get(3)).isEqualTo("3,mongo,100,false,FINISHED,insert,7.250,1,false,100");
-        assertThat(BenchmarkCsv.measurements(report())).endsWith("1,false,100\n").contains("\n1,rel,");
+        // k6 meldet abbruch -> nur der laufende lauf wird ABORTED
+        assertThat(store.abortRunning("abgebrochen")).isEqualTo(1);
+        assertThat(store.get(running).orElseThrow()).containsEntry("status", "ABORTED")
+                .containsEntry("error", "abgebrochen").containsKey("finishedAt");
+        assertThat(store.get(finished).orElseThrow()).containsEntry("status", "FINISHED");
+
+        // ohne meldung: erst nach STALE_AFTER als ABORTED anzeigen, jede meldung setzt die frist zurück
+        long silent = (Long) store.create(BenchmarkConfig.defaults()).get("id");
+        now.set(now.get().plus(WriteRunStore.STALE_AFTER).minusSeconds(1));
+        store.update(silent, Map.of("completedSteps", 1));
+        now.set(now.get().plus(WriteRunStore.STALE_AFTER).minusSeconds(1));
+        assertThat(store.get(silent).orElseThrow()).containsEntry("status", "RUNNING");
+        now.set(now.get().plusSeconds(2));
+        assertThat(store.all().getFirst()).containsEntry("status", "ABORTED")
+                .hasEntrySatisfying("error", e -> assertThat((String) e).contains("keine Meldung"));
     }
 
     @Test
-    void summary_csv_has_one_row_per_combination() {
-        List<String> lines = BenchmarkCsv.summaryLines(report());
-
-        assertThat(lines.getFirst()).isEqualTo(BenchmarkCsv.SUMMARY_HEADER);
-        assertThat(lines).hasSize(3);
-        assertThat(lines.get(1)).startsWith("insert,rel,100,1,10.500,10.500,10.500,10.500,0.000,100,");
-    }
-
-    @Test
-    void report_serializes_to_json_like_spring_does() throws Exception {
-        // wie spring boot: java time modul, datum als iso string
-        ObjectMapper mapper = JsonMapper.builder().findAndAddModules()
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
-        JsonNode json = mapper.readTree(mapper.writeValueAsString(report()));
-
-        assertThat(json.get("id").asLong()).isEqualTo(7);
-        assertThat(json.get("config").get("operations").get(0).asText()).isEqualTo("insert");
-        assertThat(json.get("status").asText()).isEqualTo("FINISHED");
-        assertThat(json.get("config").get("databases")).hasSize(2);
-        assertThat(json.get("config").get("repetitions").asInt()).isEqualTo(2);
-        assertThat(json.get("measurements")).hasSize(3);
-        assertThat(json.get("measurements").get(0).get("durationMs").asDouble()).isCloseTo(12.3456, within(1e-6));
-        assertThat(json.get("summaries")).hasSize(2);
-        assertThat(json.get("environment").get("mongoWriteConcernClient").asText()).contains("WriteConcern");
-        assertThat(json.get("startedAt").isTextual()).isTrue();
-        assertThat(json.get("totalSteps").asInt()).isEqualTo(6);
-        assertThat(json.get("completedSteps").asInt()).isEqualTo(3);
+    void run_store_lists_newest_first_and_csv_missing_until_uploaded() {
+        WriteRunStore store = new WriteRunStore();
+        store.create(BenchmarkConfig.defaults());
+        store.create(BenchmarkConfig.defaults());
+        assertThat(store.all()).extracting(r -> r.get("id")).containsExactly(2L, 1L);
+        assertThat(store.measurementsCsv(1)).isEmpty();
+        assertThat(store.get(3)).isEmpty();
     }
 
     // ---------- datensatz ----------
@@ -199,8 +191,8 @@ class BenchmarkCoreTest {
         assertThatThrownBy(() -> new BenchmarkConfig(List.of("truncate"), null, null, null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("truncate");
         // schritte = skalierungen x operationen x dbs x (warmups + wiederholungen)
-        assertThat(new BenchmarkReport(1, new BenchmarkConfig(List.of("insert", "update-all"),
-                List.of("rel", "mongo"), List.of(10, 20), 3, 1, 1L, 10)).getTotalSteps()).isEqualTo(2 * 2 * 2 * 4);
+        assertThat(new BenchmarkConfig(List.of("insert", "update-all"),
+                List.of("rel", "mongo"), List.of(10, 20), 3, 1, 1L, 10).totalSteps()).isEqualTo(2 * 2 * 2 * 4);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package at.spengergasse.sj2526pos1javaseed.benchmark.write;
 
+import at.spengergasse.sj2526pos1javaseed.nosql.CustomerSchema;
 import at.spengergasse.sj2526pos1javaseed.nosql.MongoCustomerRepository;
 import at.spengergasse.sj2526pos1javaseed.nosql.model.CustomerDocument;
 import at.spengergasse.sj2526pos1javaseed.nosql.ref.MongoReferencedRepository;
@@ -13,7 +14,6 @@ import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.Updates;
-import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.bson.Document;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,33 +22,26 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * write benchmark: insert, update (mit/ohne filter) und delete (mit filter)
- * für rel, mongo und mongo-ref, mehrere skalierungen und wiederholungen
+ * datenbank seite des write benchmarks: insert, update (mit/ohne filter), delete (mit filter)
+ * für rel, mongo, mongo-schema und mongo-ref
+ *
+ * GEMESSEN WIRD NICHT HIER, sondern in k6 (k6/write.js). k6 ruft pro messung drei endpoints auf:
  *
  * <pre>
- * host allowlist prüfen (vor jedem löschen)
- * pro skalierung:
- *   datensatz einmal generieren (fixer seed, nicht gemessen)
- *   pro operation:
- *     pro wiederholung (erst warmups, dann gemessene):
- *       pro datenbank (reihenfolge rotiert pro wiederholung):
- *         prepare   nicht gemessen  db leeren (+ bei update/delete: datensatz neu einfügen)
- *         execute   gemessen        die operation (System.nanoTime)
- *         verify    nicht gemessen  betroffene datensätze / db zustand prüfen
- * statistik über die gemessenen wiederholungen
+ * POST /tests/write/prepare   prepare()  nicht gemessen: db leeren, bei update/delete datensatz neu einfügen
+ * POST /tests/write/execute   execute()  von k6 GEMESSEN: nur die operation
+ * POST /tests/write/verify    verify()   nicht gemessen: betroffene datensätze / db zustand prüfen
  * </pre>
+ *
+ * schleifen (skalierungen, operationen, wiederholungen, warmups, db reihenfolge), statistik
+ * und export macht k6. der datensatz kommt aus dem testdaten generator (fixer seed) und wird
+ * zwischen den aufrufen im speicher gehalten, damit execute nichts generieren muss.
  *
  * operationen (filter = häufigste stadt im datensatz, BenchmarkDataset.filterCity):
  *   insert         kompletten datensatz einfügen
@@ -57,18 +50,16 @@ import java.util.concurrent.atomic.AtomicLong;
  *   delete-filter  kunden der stadt löschen, inkl. billings, bestellungen und placements
  *
  * pro db:
- *   rel       jdbc (wie RelationalTestDataWriter), delete als ein statement mit data-modifying ctes
- *   mongo     ein dokument pro kunde -> updateMany / deleteMany (MongoCustomerRepository)
+ *   rel          jdbc (wie RelationalTestDataWriter), delete als ein statement mit data-modifying ctes
+ *   mongo        ein dokument pro kunde -> updateMany / deleteMany (MongoCustomerRepository)
  *   mongo-schema wie mongo, collection aber mit json-schema validator (CustomerSchema)
- *   mongo-ref adressen per stadt suchen, dann ref_* collections (MongoReferencedRepository)
+ *   mongo-ref    adressen per stadt suchen, dann ref_* collections (MongoReferencedRepository)
  *
- * - start() läuft async auf einem single thread executor (wie BenchmarkRunner),
- *   ergebnisse nur im speicher, abruf per id
- * - fehler -> report status FAILED, bisherige messungen bleiben erhalten
+ * alle methoden synchronized: es darf immer nur ein schritt gleichzeitig laufen
  */
 @Slf4j
 @Service
-public class WriteBenchmark {
+public class WriteOperations {
 
     /** neuer nachname bei den updates (unterscheidet sich von allen generierten namen) */
     static final String NEW_LAST_NAME = "Geaendert";
@@ -83,10 +74,10 @@ public class WriteBenchmark {
     private final MongoTestDataWriter mongoWriter;
     private final MongoReferencedTestDataWriter refWriter;
 
-    // läufe müssen hintereinander laufen, sonst stören sie sich gegenseitig
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Map<Long, BenchmarkReport> reports = new ConcurrentHashMap<>();
-    private final AtomicLong ids = new AtomicLong();
+    /** zuletzt generierter datensatz (nur einer, 100.000 kunden brauchen genug speicher) */
+    private BenchmarkDataset dataset;
+    /** schritt, für den prepare zuletzt gelaufen ist; execute verbraucht ihn (jede messung braucht ein prepare) */
+    private String preparedFor;
 
     @Value("${spring.datasource.url:}")
     private String datasourceUrl = "";
@@ -95,13 +86,13 @@ public class WriteBenchmark {
     @Value("${app.mongodb.schema-validation:true}")
     private boolean schemaValidation = true;
 
-    public WriteBenchmark(TestDataService testDataService,
-                          JdbcTemplate jdbcTemplate,
-                          PlatformTransactionManager transactionManager,
-                          MongoClient mongoClient,
-                          MongoDatabase mongoDatabase,
-                          MongoCustomerRepository mongoCustomerRepository,
-                          MongoReferencedRepository mongoReferencedRepository) {
+    public WriteOperations(TestDataService testDataService,
+                           JdbcTemplate jdbcTemplate,
+                           PlatformTransactionManager transactionManager,
+                           MongoClient mongoClient,
+                           MongoDatabase mongoDatabase,
+                           MongoCustomerRepository mongoCustomerRepository,
+                           MongoReferencedRepository mongoReferencedRepository) {
         this.testDataService = testDataService;
         this.jdbcTemplate = jdbcTemplate;
         this.mongoClient = mongoClient;
@@ -113,102 +104,104 @@ public class WriteBenchmark {
         this.refWriter = new MongoReferencedTestDataWriter(mongoDatabase, mongoReferencedRepository);
     }
 
-    /** startet einen lauf async, gibt den report sofort zurück (status RUNNING) */
-    public BenchmarkReport start(BenchmarkConfig config) {
-        BenchmarkReport report = new BenchmarkReport(ids.incrementAndGet(), config);
-        reports.put(report.getId(), report);
-        executor.submit(() -> run(report));
-        return report;
-    }
+    // ---------- die drei schritte einer messung ----------
 
-    public Optional<BenchmarkReport> get(long id) {
-        return Optional.ofNullable(reports.get(id));
-    }
-
-    /** alle läufe seit dem start des backends, neueste zuerst (nur im speicher) */
-    public List<BenchmarkReport> all() {
-        return reports.values().stream()
-                .sorted(java.util.Comparator.comparingLong(BenchmarkReport::getId).reversed())
-                .toList();
-    }
-
-    @PreDestroy
-    void shutdown() {
-        executor.shutdownNow();
-    }
-
-    /** führt den lauf synchron aus (vom executor bzw. direkt aus den tests) */
-    void run(BenchmarkReport report) {
-        BenchmarkConfig config = report.getConfig();
-        try {
-            testDataService.assertTargetsAllowed(config.includesRelational(), config.includesMongo());
-            if (config.includesRelational()) {
-                dropLeftoverIndexes();
-            }
-            report.setEnvironment(describeEnvironment(config));
-            log.info("Write benchmark {} startet: operations={}, databases={}, scales={}, warmups={}, repetitions={}, seed={}, chunkSize={}",
-                    report.getId(), config.operations(), config.databases(), config.scales(), config.warmups(),
-                    config.repetitions(), config.seed(), config.chunkSize());
-
-            long id = 0;
-            for (int scale : config.scales()) {
-                long g = System.nanoTime();
-                BenchmarkDataset dataset = BenchmarkDataset.generate(config.seed(), scale, config.chunkSize());
-                log.info("Datensatz scale={} generiert in {} ms (nicht gemessen)", scale,
-                        (System.nanoTime() - g) / 1_000_000);
-
-                for (String operation : config.operations()) {
-                    int total = config.warmups() + config.repetitions();
-                    for (int run = 0; run < total; run++) {
-                        boolean warmup = run < config.warmups();
-                        int repetition = warmup ? run + 1 : run - config.warmups() + 1;
-                        for (String database : rotate(config.databases(), run)) {
-                            prepare(operation, database, dataset);
-
-                            Instant startedAt = Instant.now();
-                            long t0 = System.nanoTime();
-                            long affected = execute(operation, database, dataset);
-                            long nanos = System.nanoTime() - t0;
-
-                            long records = verify(operation, database, dataset, affected);
-
-                            BenchmarkMeasurement m = BenchmarkMeasurement.of(++id, operation, database, scale,
-                                    repetition, warmup, nanos, records, startedAt);
-                            report.add(m);
-                            log.info("[{}/{}] {} {} scale={} {} {}: {} ms ({} datensätze)", report.getCompletedSteps(),
-                                    report.getTotalSteps(), operation, database, scale, warmup ? "warmup" : "rep",
-                                    repetition, String.format("%.3f", m.durationMs()), records);
-                        }
-                    }
-                }
-            }
-            report.finish();
-        } catch (Exception e) {
-            log.error("Write benchmark {} fehlgeschlagen: {}", report.getId(), e.getMessage(), e);
-            report.fail(e.getMessage());
-        } finally {
-            restoreSchema(config);
+    /**
+     * nicht gemessen: host allowlist prüfen, datensatz bereitstellen, db leeren
+     * (TRUNCATE bzw. collections droppen + leer neu anlegen), bei update/delete danach den
+     * kompletten datensatz einfügen ("vor jedem test neu seeden")
+     *
+     * @return infos für das k6 log (filter stadt, betroffene kunden)
+     */
+    public synchronized Map<String, Object> prepare(WriteStep step) {
+        testDataService.assertTargetsAllowed(step.relational(), !step.relational());
+        preparedFor = null;
+        BenchmarkDataset ds = dataset(step);
+        if (step.relational()) {
+            dropLeftoverIndexes();
         }
+        wipeAndLoad(step.operation(), step.database(), ds);
+        preparedFor = key(step);
+
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("scale", ds.scale());
+        info.put("filterCity", ds.filterCity());
+        info.put("filterCustomers", ds.filterCustomers().size());
+        return info;
     }
 
     /**
-     * das ziel "mongo" legt customers ohne validator an. danach den normalzustand wiederherstellen
-     * (schema aktiv, per collMod, daten bleiben), damit die app weiter validiert
+     * von k6 gemessen: nur die persistenz arbeit. braucht ein prepare für genau diesen schritt
+     * direkt davor, sonst IllegalStateException (es wird dann nichts generiert oder eingefügt,
+     * was die messung verfälschen würde)
+     *
+     * @return anzahl betroffener datensätze laut datenbank
      */
-    private void restoreSchema(BenchmarkConfig config) {
-        if (!schemaValidation || !(config.databases().contains("mongo") || config.databases().contains("mongo-schema"))) {
+    public synchronized long execute(WriteStep step) {
+        if (!key(step).equals(preparedFor)) {
+            throw new IllegalStateException("vor execute muss prepare für denselben schritt laufen ("
+                    + key(step) + ")");
+        }
+        preparedFor = null;
+        return run(step.operation(), step.database(), dataset);
+    }
+
+    /**
+     * nicht gemessen: prüft den db zustand gegen den datensatz, sonst IllegalStateException
+     *
+     * @return anzahl betroffener kunden (spalte records im export)
+     */
+    public synchronized long verify(WriteStep step) {
+        if (step.affected() == null) {
+            throw new IllegalArgumentException("affected fehlt (antwort von /execute mitschicken)");
+        }
+        if (dataset == null || !datasetMatches(dataset, step)) {
+            throw new IllegalStateException("kein vorbereiteter datensatz für " + key(step));
+        }
+        return check(step.operation(), step.database(), dataset, step.affected());
+    }
+
+    /**
+     * nach dem lauf: json-schema auf customers wieder aktivieren (das ziel "mongo" legt die
+     * collection ohne validator an) und den datensatz freigeben
+     */
+    public synchronized void finish(List<String> databases) {
+        dataset = null;
+        preparedFor = null;
+        if (!schemaValidation || !(databases.contains("mongo") || databases.contains("mongo-schema"))) {
             return;
         }
         try {
-            at.spengergasse.sj2526pos1javaseed.nosql.CustomerSchema.apply(mongoDatabase, MongoCustomerRepository.COLLECTION_NAME);
+            CustomerSchema.apply(mongoDatabase, MongoCustomerRepository.COLLECTION_NAME);
         } catch (Exception e) {
             log.warn("JSON-Schema konnte nach dem lauf nicht wieder aktiviert werden: {}", e.getMessage());
         }
     }
 
+    // ---------- datensatz ----------
+
+    private BenchmarkDataset dataset(WriteStep step) {
+        if (dataset == null || !datasetMatches(dataset, step)) {
+            dataset = null; // alten datensatz vor dem generieren freigeben
+            long g = System.nanoTime();
+            dataset = BenchmarkDataset.generate(step.seed(), step.scale(), step.chunkSize());
+            log.info("Datensatz scale={} generiert in {} ms (nicht gemessen)", step.scale(),
+                    (System.nanoTime() - g) / 1_000_000);
+        }
+        return dataset;
+    }
+
+    private static boolean datasetMatches(BenchmarkDataset ds, WriteStep step) {
+        return ds.seed() == step.seed() && ds.scale() == step.scale() && ds.chunkSize() == step.chunkSize();
+    }
+
+    private static String key(WriteStep step) {
+        return step.operation() + "|" + step.database() + "|" + step.scale() + "|" + step.seed() + "|" + step.chunkSize();
+    }
+
     /**
      * TRUNCATE behält indexe. der query-benchmark (BenchmarkRunner, variante "mit index") legt
-     * zusätzliche indexe auf customer an -> vor dem lauf entfernen, damit rel nur mit den
+     * zusätzliche indexe auf customer an -> entfernen, damit rel nur mit den
      * schema-indexen (pk, unique, aus flyway) gemessen wird, wie mongo (collections werden neu angelegt)
      */
     private void dropLeftoverIndexes() {
@@ -218,11 +211,7 @@ public class WriteBenchmark {
 
     // ---------- pro operation und datenbank: vorbereiten / ausführen / prüfen ----------
 
-    /**
-     * nicht gemessen: db leeren (TRUNCATE bzw. collections droppen + leer neu anlegen),
-     * bei update/delete danach den kompletten datensatz einfügen ("vor jedem test neu seeden")
-     */
-    void prepare(String operation, String database, BenchmarkDataset dataset) {
+    void wipeAndLoad(String operation, String database, BenchmarkDataset dataset) {
         switch (database) {
             case "rel" -> relWriter.wipe();
             case "mongo" -> mongoWriter.wipe(false);
@@ -235,8 +224,7 @@ public class WriteBenchmark {
         }
     }
 
-    /** gemessen: nur die persistenz arbeit, @return anzahl betroffener datensätze laut datenbank */
-    long execute(String operation, String database, BenchmarkDataset dataset) {
+    long run(String operation, String database, BenchmarkDataset dataset) {
         return switch (operation) {
             case "insert" -> {
                 insertAll(database, dataset);
@@ -249,11 +237,7 @@ public class WriteBenchmark {
         };
     }
 
-    /**
-     * nicht gemessen: prüft den db zustand gegen den datensatz, sonst IllegalStateException
-     * @return anzahl betroffener kunden (spalte records im export)
-     */
-    long verify(String operation, String database, BenchmarkDataset dataset, long affected) {
+    long check(String operation, String database, BenchmarkDataset dataset, long affected) {
         long filtered = dataset.filterCustomers().size();
         switch (operation) {
             case "insert" -> {
@@ -423,24 +407,16 @@ public class WriteBenchmark {
         }
     }
 
-    /** reihenfolge pro wiederholung verschieben, damit keine db immer als erste/letzte läuft */
-    static List<String> rotate(List<String> databases, int run) {
-        List<String> out = new ArrayList<>(databases.size());
-        for (int i = 0; i < databases.size(); i++) {
-            out.add(databases.get((i + run) % databases.size()));
-        }
-        return out;
-    }
-
     // ---------- rahmenbedingungen für den export ----------
 
     /**
      * db versionen + durability (postgres synchronous_commit, mongo write concern) + schreibpfad
-     * fehler beim abfragen brechen den lauf nicht ab, der wert wird dann "n/a (...)"
+     * fehler beim abfragen brechen nichts ab, der wert wird dann "n/a (...)"
      */
-    Map<String, String> describeEnvironment(BenchmarkConfig config) {
+    public Map<String, String> describeEnvironment(BenchmarkConfig config) {
         Map<String, String> env = new LinkedHashMap<>();
         env.put("javaVersion", System.getProperty("java.version"));
+        env.put("timing", "k6 (http_req duration von POST /tests/write/execute, inkl. HTTP)");
         if (config.includesRelational()) {
             env.put("postgresVersion", safe(() -> jdbcTemplate.queryForObject("show server_version", String.class)));
             env.put("postgresSynchronousCommit",
