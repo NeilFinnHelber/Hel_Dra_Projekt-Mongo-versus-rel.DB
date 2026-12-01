@@ -21,3 +21,4 @@ Ein normales `docker compose up` startet k6 nicht. Details: `docs/write-benchmar
 - `docs/theorie.md` — schriftlicher Theorieteil (relational vs. MongoDB, eigene Ergebnisse)
 - `docs/auswertung.md` — alle Messergebnisse und Fazit
 - `docs/mongo-dokumentmodell.md`, `docs/mongo-referenzmodell.md` — die beiden MongoDB-Modelle
+- `docs/mongo-objectmapper.md` — warum Sync Driver + Jackson-Mapper (`MongoMapperBenefitTest`)
