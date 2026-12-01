@@ -43,6 +43,8 @@ services:
   k6:
     image: grafana/k6:2.4.0
     profiles: ["benchmark"]
+    # wie app: dateien in ./benchmark-results gehören dem host-user, kein "--user root" nötig
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     depends_on:
       benchmark-app:
         condition: service_healthy

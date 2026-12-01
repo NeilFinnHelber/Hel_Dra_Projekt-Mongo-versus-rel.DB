@@ -51,4 +51,6 @@ build/
 .DS_Store
 
 ### Benchmark-Ergebnisse (k6 / docker-compose.benchmark.yml) ###
-benchmark-results/
+benchmark-results/*
+# ordner selbst einchecken: sonst legt docker ihn als root an (linux) und k6 darf nicht schreiben
+!benchmark-results/.gitkeep
