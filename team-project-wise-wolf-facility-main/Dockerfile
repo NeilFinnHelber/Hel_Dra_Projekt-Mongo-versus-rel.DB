@@ -24,6 +24,11 @@ USER appuser
 
 COPY --from=builder /workspace/target/*.jar app.jar
 
+# k6 (statisches binary) + skripte: das frontend kann den write benchmark starten,
+# die app ruft dann "k6 run /app/k6/benchmark.js" auf (K6Launcher), gemessen wird in k6
+COPY --from=grafana/k6:2.4.0 /usr/bin/k6 /usr/local/bin/k6
+COPY k6/ /app/k6/
+
 EXPOSE 8080
 
 ENTRYPOINT ["java", \
