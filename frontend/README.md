@@ -14,6 +14,9 @@ Vue 3 + TypeScript + Vite. Spricht die bestehende Backend-API an (#18):
   mit/ohne Filter, Delete mit Filter; vor jeder Messung wird die DB neu befüllt, betroffene Datensätze werden
   geprüft. Statistik (Mittelwert, Median, Min, Max, Std.-Abw.), HTTP-Baseline und CSV-Download. Nur verfügbar,
   wenn das Backend im Container läuft (dort sind k6 und `APP_TESTDATA_ENDPOINT_ENABLED=true`). Die Zeile `insertBatch` im Query-Benchmark ist **nicht** diese Messung.
+- **Cloud** (MongoDB Atlas): ist im Backend eine Cloud-Datenbank konfiguriert (`GET /tests/write/cloud`),
+  erscheinen „mongo (Cloud)“ und „mongo-ref (Cloud)“ in den Benchmark-Karten und bei „Einzelne Datenbank“.
+  Einrichtung: `../team-project-wise-wolf-facility-main/docs/cloud.md`.
 - **Laufzeiten** (unten im Tab „Tests“): alle Läufe beider Benchmarks in einer Liste, neueste zuerst und
   aufklappbar (`src/runs.ts` lädt und pollt, `RunHistory.vue` zeigt an; weitere Benchmark-Arten = eigener
   Anzeige-Block). Die Läufe liegen nur im Speicher des Backends.

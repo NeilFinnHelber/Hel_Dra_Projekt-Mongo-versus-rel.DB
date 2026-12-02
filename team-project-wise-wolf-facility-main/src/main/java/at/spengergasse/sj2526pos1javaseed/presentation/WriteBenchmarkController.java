@@ -46,6 +46,7 @@ import java.util.concurrent.CompletableFuture;
  * GET  /tests/write/{id}/measurements.csv | summary.csv
  *
  * k6 aus dem frontend starten (K6Launcher, k6 läuft als prozess im app container):
+ * GET  /tests/write/cloud       {"available": true|false} = cloud datenbank konfiguriert (ziele *-cloud)
  * POST /tests/write/k6          body = BenchmarkConfig -> startet "k6 run" (MODE=write), 202; läuft schon einer -> 409
  * GET  /tests/write/k6          läuft k6?, exit code, letzte zeilen der k6 ausgabe
  * </pre>
@@ -74,8 +75,15 @@ public class WriteBenchmarkController {
 
     @PostMapping("/k6")
     public ResponseEntity<Map<String, Object>> startK6(@RequestBody(required = false) BenchmarkConfig config) {
-        return ResponseEntity.status(HttpStatus.ACCEPTED)
-                .body(k6.start(config != null ? config : BenchmarkConfig.defaults()));
+        BenchmarkConfig c = config != null ? config : BenchmarkConfig.defaults();
+        operations.assertAvailable(c);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(k6.start(c));
+    }
+
+    /** ist eine cloud datenbank konfiguriert? (frontend zeigt die *-cloud ziele nur dann) */
+    @GetMapping("/cloud")
+    public Map<String, Boolean> cloud() {
+        return Map.of("available", operations.cloudAvailable());
     }
 
     @GetMapping("/k6")
@@ -123,8 +131,9 @@ public class WriteBenchmarkController {
 
     @PostMapping("/runs")
     public ResponseEntity<Map<String, Object>> createRun(@RequestBody(required = false) BenchmarkConfig config) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(store.create(config != null ? config : BenchmarkConfig.defaults()));
+        BenchmarkConfig c = config != null ? config : BenchmarkConfig.defaults();
+        operations.assertAvailable(c);
+        return ResponseEntity.status(HttpStatus.CREATED).body(store.create(c));
     }
 
     @PutMapping("/runs/{id}")

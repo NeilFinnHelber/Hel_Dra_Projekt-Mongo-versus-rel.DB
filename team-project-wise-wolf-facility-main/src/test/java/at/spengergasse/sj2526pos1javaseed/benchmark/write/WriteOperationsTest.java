@@ -1,5 +1,6 @@
 package at.spengergasse.sj2526pos1javaseed.benchmark.write;
 
+import at.spengergasse.sj2526pos1javaseed.nosql.CloudMongo;
 import at.spengergasse.sj2526pos1javaseed.nosql.MongoCustomerRepository;
 import at.spengergasse.sj2526pos1javaseed.nosql.ref.MongoReferencedRepository;
 import at.spengergasse.sj2526pos1javaseed.testdata.TestDataService;
@@ -44,7 +45,7 @@ class WriteOperationsTest {
         RecordingOperations() {
             super(guard, mock(JdbcTemplate.class), mock(PlatformTransactionManager.class), mock(MongoClient.class),
                     mock(MongoDatabase.class), mock(MongoCustomerRepository.class),
-                    mock(MongoReferencedRepository.class));
+                    mock(MongoReferencedRepository.class), mock(CloudMongo.class));
         }
 
         @Override void wipeAndLoad(String op, String db, BenchmarkDataset ds) {

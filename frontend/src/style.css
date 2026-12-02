@@ -28,6 +28,8 @@
   --db-mongo: #4d7c0f;
   --db-mongo-ref: #8e3b6e;
   --db-mongo-schema: #a16207;
+  --db-mongo-cloud: #0e7490;
+  --db-mongo-ref-cloud: #6d28d9;
   --film: #d9a441;
   --shadow: 0 1px 2px rgba(68, 40, 10, 0.05), 0 6px 20px rgba(68, 40, 10, 0.07);
   --radius: 14px;
@@ -70,6 +72,8 @@
     --db-mongo: #a3c76a;
     --db-mongo-ref: #d48bb8;
     --db-mongo-schema: #e0b04a;
+    --db-mongo-cloud: #5ec8dc;
+    --db-mongo-ref-cloud: #b39af2;
     --film: #8a6a2c;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 20px rgba(0, 0, 0, 0.3);
     color-scheme: dark;
@@ -1013,6 +1017,14 @@ tr.group-start td {
 
 [data-db='mongo-schema']::before {
   background: var(--db-mongo-schema);
+}
+
+[data-db='mongo-cloud']::before {
+  background: var(--db-mongo-cloud);
+}
+
+[data-db='mongo-ref-cloud']::before {
+  background: var(--db-mongo-ref-cloud);
 }
 
 /* ---------- json-schema prüfung ---------- */

@@ -6,6 +6,7 @@ build_errors.txt
 # Environment / secrets
 .env
 .env.*
+*.env
 
 # JVM crash dumps
 hs_err_pid*

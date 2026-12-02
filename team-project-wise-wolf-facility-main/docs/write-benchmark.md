@@ -99,7 +99,7 @@ Alle optional; ohne Angabe gelten die Vorgaben aus #8.
 | k6 Env-Var    | JSON-Feld (`POST /tests/write/runs`) | Default               | Bedeutung |
 |---------------|----------------------------------|-----------------------|-----------|
 | `OPERATIONS`  | `operations`                     | `insert` (k6 `MODE=write`: alle vier) | Teilmenge von `insert`, `update-filter`, `update-all`, `delete-filter`. |
-| `DATABASES`   | `databases`                      | `rel,mongo,mongo-ref` | Beliebige Teilmenge, einzeln wählbar. |
+| `DATABASES`   | `databases`                      | `rel,mongo,mongo-ref` | Beliebige Teilmenge von `rel`, `mongo`, `mongo-schema`, `mongo-ref`, `mongo-cloud`, `mongo-ref-cloud` (die beiden Cloud-Ziele nur mit konfigurierter Cloud-DB, sonst 400; siehe [cloud.md](cloud.md)). |
 | `SCALES`      | `scales`                         | `100,1000,100000`     | Anzahl Kunden pro Datensatz (10 – 100.000). |
 | `REPETITIONS` | `repetitions`                    | `5`                   | Gemessene Wiederholungen pro Kombination (gehen in die Statistik ein). |
 | `WARMUPS`     | `warmups`                        | `1`                   | Aufwärmläufe pro Kombination (werden exportiert, aber nicht ausgewertet). |

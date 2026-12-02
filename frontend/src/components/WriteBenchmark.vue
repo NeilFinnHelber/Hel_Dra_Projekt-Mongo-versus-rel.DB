@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api, DATABASE_LABELS, type Database, type Operation } from '../api'
+import { api, CLOUD_DATABASES, DATABASE_LABELS, type Database, type Operation } from '../api'
 import { useRuns } from '../runs'
 import { activeTab } from '../tab'
 
@@ -17,7 +17,11 @@ const props = defineProps<{
 }>()
 
 // mongo-schema = gleiche collection mit json-schema validator -> laufzeitvergleich mit/ohne schema
-const DATABASES: Database[] = ['rel', 'mongo', 'mongo-schema', 'mongo-ref']
+// cloud ziele nur, wenn das backend eine cloud datenbank konfiguriert hat
+const cloud = ref(false)
+const DATABASES = computed<Database[]>(() => [
+  'rel', 'mongo', 'mongo-schema', 'mongo-ref', ...(cloud.value ? CLOUD_DATABASES : []),
+])
 const SCALES = [100, 1000, 10000, 100000]
 const COMMAND = 'docker compose -f docker-compose.yml -f docker-compose.benchmark.yml run --rm k6'
 
@@ -72,6 +76,7 @@ async function start() {
 }
 
 onMounted(async () => {
+  cloud.value = await api.cloudAvailable()
   await refresh()
   loaded.value = true
 })

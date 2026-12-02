@@ -1,5 +1,6 @@
 package at.spengergasse.sj2526pos1javaseed.benchmark.write;
 
+import at.spengergasse.sj2526pos1javaseed.nosql.CloudMongo;
 import at.spengergasse.sj2526pos1javaseed.nosql.ref.MongoReferencedRepository;
 import at.spengergasse.sj2526pos1javaseed.testdata.RelationalTestDataWriter;
 import org.junit.jupiter.api.Test;
@@ -228,5 +229,28 @@ class BenchmarkCoreTest {
         assertThat(c.databases()).containsExactly("mongo", "mongo-schema");
         assertThat(c.includesMongo()).isTrue();
         assertThat(c.includesRelational()).isFalse();
+    }
+
+    @Test
+    void config_accepts_cloud_targets() {
+        BenchmarkConfig c = new BenchmarkConfig(null, List.of("mongo-ref-cloud", "mongo", "mongo-cloud"), null,
+                null, null, null, null);
+        assertThat(c.databases()).containsExactly("mongo", "mongo-cloud", "mongo-ref-cloud");
+        assertThat(c.includesCloud()).isTrue();
+        assertThat(BenchmarkConfig.defaults().includesCloud()).isFalse();
+        assertThat(new WriteStep("insert", "MONGO-CLOUD", 100).database()).isEqualTo("mongo-cloud");
+    }
+
+    @Test
+    void cloud_names_and_missing_configuration() {
+        assertThat(CloudMongo.base("mongo-ref-cloud")).isEqualTo("mongo-ref");
+        assertThat(CloudMongo.base("mongo-cloud")).isEqualTo("mongo");
+        assertThat(CloudMongo.base("mongo")).isEqualTo("mongo");
+        assertThat(CloudMongo.isCloud("mongo-ref")).isFalse();
+
+        CloudMongo none = new CloudMongo("  ", "videothek", null);
+        assertThat(none.available()).isFalse();
+        assertThatThrownBy(none::requireAvailable).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MONGODB_URI");
     }
 }

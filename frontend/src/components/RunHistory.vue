@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { DATABASE_LABELS, type BenchmarkResult, type Database, type Operation, type WriteReport, type WriteSummary } from '../api'
+import { DATABASE_LABELS, dbLabel, type BenchmarkResult, type Database, type Operation, type WriteReport, type WriteSummary } from '../api'
 import { useRuns } from '../runs'
 import BarChart, { type BarGroup } from './charts/BarChart.vue'
 import LineChart, { type LineSeries } from './charts/LineChart.vue'
@@ -8,7 +8,7 @@ import LineChart, { type LineSeries } from './charts/LineChart.vue'
 // alle läufe aller benchmark-arten in einer liste, neueste zuerst, einklappbar.
 // jede art hat ihren eigenen anzeige-block (kind), weitere arten kommen als weiterer block dazu.
 
-const DATABASES: Database[] = ['rel', 'mongo', 'mongo-schema', 'mongo-ref']
+const DATABASES: Database[] = ['rel', 'mongo', 'mongo-schema', 'mongo-ref', 'mongo-cloud', 'mongo-ref-cloud']
 const OPERATION_LABELS: Record<Operation, string> = {
   insert: 'Insert (Batch)',
   'insert-one': 'Insert einzeln',
@@ -168,7 +168,7 @@ onMounted(refresh)
           <span class="kind">Query</span>
           <strong>Lauf {{ entry.run.id }}</strong>
           <span class="result-title" :data-db="entry.run.type === 'compare' ? undefined : entry.run.database">{{
-            entry.run.type === 'compare' ? 'Vergleich' : entry.run.database
+            entry.run.type === 'compare' ? 'Vergleich' : dbLabel(entry.run.database)
           }}</span>
           <span>{{ entry.run.scale.toLocaleString('de-AT') }} Datensätze</span>
           <span :class="['variant', { indexed: entry.run.indexVariant }]">{{
@@ -189,7 +189,7 @@ onMounted(refresh)
             <thead>
               <tr>
                 <th>Operation</th>
-                <th v-for="db in queryTable(entry.run).columns" :key="db" class="num" :data-db="db">{{ db }} (ms)</th>
+                <th v-for="db in queryTable(entry.run).columns" :key="db" class="num" :data-db="db">{{ dbLabel(db) }} (ms)</th>
               </tr>
             </thead>
             <tbody>

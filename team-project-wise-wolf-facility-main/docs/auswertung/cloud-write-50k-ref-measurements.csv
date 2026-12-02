@@ -1,0 +1,9 @@
+id,database,scale,indexVariant,status,operation,durationMs,repetition,warmup,records,storageBytes,httpBaselineMs
+1,mongo-ref,50000,false,FINISHED,insert,1256.325,1,false,50000,44660458,0.633
+2,mongo-ref-cloud,50000,false,FINISHED,insert,743842.562,1,false,50000,56751850,0.636
+3,mongo-ref,50000,false,FINISHED,update-filter,151.370,1,false,18239,,0.716
+4,mongo-ref-cloud,50000,false,FINISHED,update-filter,2284.076,1,false,18239,,0.682
+5,mongo-ref,50000,false,FINISHED,update-all,300.878,1,false,50000,,0.563
+6,mongo-ref-cloud,50000,false,FINISHED,update-all,7592.299,1,false,50000,,0.628
+7,mongo-ref,50000,false,FINISHED,delete-filter,764.338,1,false,18239,,0.779
+8,mongo-ref-cloud,50000,false,FINISHED,delete-filter,39187.252,1,false,18239,,0.799

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { api, type Database } from '../api'
+import { computed, onMounted, ref } from 'vue'
+import { api, CLOUD_DATABASES, dbLabel, type Database } from '../api'
 import { useRuns } from '../runs'
 import { activeTab } from '../tab'
 
@@ -8,7 +8,9 @@ import { activeTab } from '../tab'
 // die läufe selbst zeigt RunHistory (gemeinsame liste aller benchmarks)
 
 const SCALES = [100, 1000, 10000, 100000]
-const DATABASES: Database[] = ['rel', 'mongo', 'mongo-ref']
+// cloud ziele (einzelne datenbank) nur, wenn das backend eine cloud datenbank hat
+const cloud = ref(false)
+const DATABASES = computed<Database[]>(() => ['rel', 'mongo', 'mongo-ref', ...(cloud.value ? CLOUD_DATABASES : [])])
 
 const mode = ref<'run' | 'compare'>('compare')
 const database = ref<Database>('mongo')
@@ -56,7 +58,10 @@ async function start() {
   }
 }
 
-onMounted(refresh)
+onMounted(async () => {
+  cloud.value = await api.cloudAvailable()
+  await refresh()
+})
 </script>
 
 <template>
@@ -73,7 +78,7 @@ onMounted(refresh)
       <fieldset v-if="mode === 'run'" class="chips">
         <legend>Datenbank</legend>
         <label v-for="db in DATABASES" :key="db">
-          <input v-model="database" type="radio" :value="db" /> {{ db }}
+          <input v-model="database" type="radio" :value="db" /> {{ dbLabel(db) }}
         </label>
       </fieldset>
 

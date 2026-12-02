@@ -1,8 +1,13 @@
 // dünner client für die bestehende backend api (#18)
 // pfade sind relativ, der vite dev server leitet /tests und /items ans backend weiter
 
-/** mongo-schema = mongo embedded mit aktivem json-schema validator (nur im write benchmark) */
-export type Database = 'rel' | 'mongo' | 'mongo-schema' | 'mongo-ref'
+/**
+ * mongo-schema = mongo embedded mit aktivem json-schema validator (nur im write benchmark)
+ * *-cloud = gleiche modelle auf der cloud datenbank (mongodb atlas), nur wenn das backend eine hat
+ */
+export type Database = 'rel' | 'mongo' | 'mongo-schema' | 'mongo-ref' | 'mongo-cloud' | 'mongo-ref-cloud'
+
+export const CLOUD_DATABASES: Database[] = ['mongo-cloud', 'mongo-ref-cloud']
 
 /** anzeigenamen der datenbanken */
 export const DATABASE_LABELS: Record<Database, string> = {
@@ -10,6 +15,13 @@ export const DATABASE_LABELS: Record<Database, string> = {
   mongo: 'mongo',
   'mongo-schema': 'mongo mit Schema',
   'mongo-ref': 'mongo-ref',
+  'mongo-cloud': 'mongo (Cloud)',
+  'mongo-ref-cloud': 'mongo-ref (Cloud)',
+}
+
+/** anzeigename, unbekannte schlüssel unverändert */
+export function dbLabel(db: string): string {
+  return DATABASE_LABELS[db as Database] ?? db
 }
 
 /** BenchmarkResult aus GET /tests/results (BenchmarkRunner) */
@@ -165,6 +177,14 @@ export const api = {
    * z. b. im app-container); fehlt der endpoint -> 404
    */
   writeAvailable: async () => (await fetch('/tests/write/ping')).ok,
+  /** cloud datenbank im backend konfiguriert? fehler -> false */
+  cloudAvailable: async () => {
+    try {
+      return (await request<{ available: boolean }>('GET', '/tests/write/cloud')).available
+    } catch {
+      return false
+    }
+  },
 
   /** erste `limit` dokumente der customers collection */
   items: (limit: number) => request<CustomerDocument[]>('GET', `/items?limit=${limit}`),
