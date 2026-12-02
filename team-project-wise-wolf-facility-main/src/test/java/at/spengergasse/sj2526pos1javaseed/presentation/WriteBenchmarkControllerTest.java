@@ -19,6 +19,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -208,5 +209,30 @@ class WriteBenchmarkControllerTest {
         mockMvc.perform(get("/tests/write/99/measurements.csv")).andExpect(status().isNotFound());
         mockMvc.perform(put("/tests/write/runs/99").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isNotFound());
+    }
+
+    // ---------- cloud ----------
+
+    @Test
+    void cloud_targets_without_configuration_are_400_and_nothing_starts() throws Exception {
+        doThrow(new IllegalArgumentException("keine cloud-datenbank konfiguriert"))
+                .when(operations).assertAvailable(argThat(c -> c != null && c.includesCloud()));
+
+        mockMvc.perform(post("/tests/write/k6").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"databases\":[\"mongo-cloud\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("cloud")));
+        mockMvc.perform(post("/tests/write/runs").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"databases\":[\"mongo-ref-cloud\"]}"))
+                .andExpect(status().isBadRequest());
+        verify(k6, never()).start(any());
+    }
+
+    @Test
+    void cloud_availability() throws Exception {
+        when(operations.cloudAvailable()).thenReturn(true);
+        mockMvc.perform(get("/tests/write/cloud"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(true));
     }
 }

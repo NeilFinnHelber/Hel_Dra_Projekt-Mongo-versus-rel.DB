@@ -1,5 +1,6 @@
 package at.spengergasse.sj2526pos1javaseed.benchmark.write;
 
+import at.spengergasse.sj2526pos1javaseed.nosql.CloudMongo;
 import at.spengergasse.sj2526pos1javaseed.nosql.CustomerSchema;
 import at.spengergasse.sj2526pos1javaseed.nosql.MongoCustomerRepository;
 import at.spengergasse.sj2526pos1javaseed.nosql.model.CustomerDocument;
@@ -55,6 +56,8 @@ import java.util.Map;
  *   mongo        ein dokument pro kunde -> updateMany / deleteMany (MongoCustomerRepository)
  *   mongo-schema wie mongo, collection aber mit json-schema validator (CustomerSchema)
  *   mongo-ref    adressen per stadt suchen, dann ref_* collections (MongoReferencedRepository)
+ *   *-cloud      mongo / mongo-ref auf der cloud datenbank (CloudMongo, z.b. mongodb atlas),
+ *                gleicher code, nur andere MongoDatabase (MongoTarget)
  *
  * alle methoden synchronized: es darf immer nur ein schritt gleichzeitig laufen
  */
@@ -74,6 +77,17 @@ public class WriteOperations {
     private final RelationalTestDataWriter relWriter;
     private final MongoTestDataWriter mongoWriter;
     private final MongoReferencedTestDataWriter refWriter;
+    private final CloudMongo cloud;
+
+    /** eine mongodb (lokal oder cloud) mit den repositories und writern, die darauf arbeiten */
+    record MongoTarget(MongoClient client, MongoDatabase db, MongoCustomerRepository repo,
+                       MongoReferencedRepository refRepo, MongoTestDataWriter writer,
+                       MongoReferencedTestDataWriter refWriter) {
+    }
+
+    private final MongoTarget localMongo;
+    /** erst beim ersten cloud schritt aufgebaut (verbindung übers internet) */
+    private MongoTarget cloudMongo;
 
     /** zuletzt generierter datensatz (nur einer, 100.000 kunden brauchen genug speicher) */
     private BenchmarkDataset dataset;
@@ -93,7 +107,8 @@ public class WriteOperations {
                            MongoClient mongoClient,
                            MongoDatabase mongoDatabase,
                            MongoCustomerRepository mongoCustomerRepository,
-                           MongoReferencedRepository mongoReferencedRepository) {
+                           MongoReferencedRepository mongoReferencedRepository,
+                           CloudMongo cloudMongo) {
         this.testDataService = testDataService;
         this.jdbcTemplate = jdbcTemplate;
         this.mongoClient = mongoClient;
@@ -103,6 +118,34 @@ public class WriteOperations {
         this.relWriter = new RelationalTestDataWriter(jdbcTemplate, new TransactionTemplate(transactionManager));
         this.mongoWriter = new MongoTestDataWriter(mongoDatabase, mongoCustomerRepository);
         this.refWriter = new MongoReferencedTestDataWriter(mongoDatabase, mongoReferencedRepository);
+        this.cloud = cloudMongo;
+        this.localMongo = new MongoTarget(mongoClient, mongoDatabase, mongoCustomerRepository,
+                mongoReferencedRepository, mongoWriter, refWriter);
+    }
+
+    /** lokale mongodb oder cloud, je nach ziel (mongo-cloud, mongo-ref-cloud -> cloud) */
+    MongoTarget mongo(String database) {
+        if (!CloudMongo.isCloud(database)) {
+            return localMongo;
+        }
+        if (cloudMongo == null) {
+            MongoDatabase db = cloud.database();
+            cloudMongo = new MongoTarget(cloud.client(), db, cloud.customerRepository(), cloud.referencedRepository(),
+                    new MongoTestDataWriter(db, cloud.customerRepository()),
+                    new MongoReferencedTestDataWriter(db, cloud.referencedRepository()));
+        }
+        return cloudMongo;
+    }
+
+    public boolean cloudAvailable() {
+        return cloud.available();
+    }
+
+    /** cloud ziele gewählt, aber keine cloud konfiguriert -> IllegalArgumentException (400), bevor etwas startet */
+    public void assertAvailable(BenchmarkConfig config) {
+        if (config.includesCloud()) {
+            cloud.requireAvailable();
+        }
     }
 
     // ---------- die drei schritte einer messung ----------
@@ -115,7 +158,9 @@ public class WriteOperations {
      * @return infos für das k6 log (filter stadt, betroffene kunden)
      */
     public synchronized Map<String, Object> prepare(WriteStep step) {
-        testDataService.assertTargetsAllowed(step.relational(), !step.relational());
+        // cloud: eigener, nur für den benchmark konfigurierter cluster -> keine host allowlist
+        testDataService.assertTargetsAllowed(step.relational(),
+                !step.relational() && !CloudMongo.isCloud(step.database()));
         preparedFor = null;
         BenchmarkDataset ds = dataset(step);
         if (step.relational()) {
@@ -230,12 +275,20 @@ public class WriteOperations {
     // ---------- pro operation und datenbank: vorbereiten / ausführen / prüfen ----------
 
     void wipeAndLoad(String operation, String database, BenchmarkDataset dataset) {
-        switch (database) {
+        switch (CloudMongo.base(database)) {
             case "rel" -> relWriter.wipe();
-            case "mongo" -> mongoWriter.wipe(false);
-            case "mongo-schema" -> mongoWriter.wipe(true);
-            case "mongo-ref" -> refWriter.wipe();
+            case "mongo" -> mongo(database).writer().wipe(false);
+            case "mongo-schema" -> mongo(database).writer().wipe(true);
+            case "mongo-ref" -> mongo(database).refWriter().wipe();
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
+        }
+        // cloud (free tier, 512 MB): auch das andere modell leeren, damit dort immer nur ein datensatz liegt
+        if (CloudMongo.isCloud(database)) {
+            if ("mongo".equals(CloudMongo.base(database))) {
+                mongo(database).refWriter().wipe();
+            } else {
+                mongo(database).writer().wipe(false);
+            }
         }
         // insert-varianten brauchen keinen vorab datensatz (prepare füllt nur für update/delete)
         if (!operation.startsWith("insert")) {
@@ -281,7 +334,7 @@ public class WriteOperations {
             }
             case "delete-filter" -> {
                 // mongo-ref liefert die summe aller gelöschten dokumente (kunden + kinder), daher nur zustand prüfen
-                if (!"mongo-ref".equals(database)) {
+                if (!"mongo-ref".equals(CloudMongo.base(database))) {
                     assertAffected(database, operation, filtered, affected);
                 }
                 assertCounts(database, expectedAfterDelete(database, dataset), actualCounts(database));
@@ -295,7 +348,7 @@ public class WriteOperations {
 
     private void insertAll(String database, BenchmarkDataset dataset) {
         int chunk = dataset.chunkSize();
-        switch (database) {
+        switch (CloudMongo.base(database)) {
             case "rel" -> {
                 relWriter.writeCatalog(dataset.catalog());
                 for (List<TestData.Customer> customers : BenchmarkDataset.chunks(dataset.customers(), chunk)) {
@@ -304,13 +357,13 @@ public class WriteOperations {
             }
             case "mongo", "mongo-schema" -> {
                 for (List<CustomerDocument> docs : BenchmarkDataset.chunks(dataset.documents(), chunk)) {
-                    mongoWriter.writeDocuments(docs);
+                    mongo(database).writer().writeDocuments(docs);
                 }
             }
             case "mongo-ref" -> {
-                refWriter.writeCatalog(dataset.stores());
+                mongo(database).refWriter().writeCatalog(dataset.stores());
                 for (List<CustomerDocument> docs : BenchmarkDataset.chunks(dataset.documents(), chunk)) {
-                    refWriter.writeDocuments(docs);
+                    mongo(database).refWriter().writeDocuments(docs);
                 }
             }
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
@@ -323,7 +376,7 @@ public class WriteOperations {
      * er ist shared data und bei beiden varianten identisch
      */
     private void insertOneByOne(String database, BenchmarkDataset dataset) {
-        switch (database) {
+        switch (CloudMongo.base(database)) {
             case "rel" -> {
                 relWriter.writeCatalog(dataset.catalog());
                 for (TestData.Customer customer : dataset.customers()) {
@@ -332,13 +385,13 @@ public class WriteOperations {
             }
             case "mongo", "mongo-schema" -> {
                 for (CustomerDocument doc : dataset.documents()) {
-                    mongoRepository.insert(doc);
+                    mongo(database).repo().insert(doc);
                 }
             }
             case "mongo-ref" -> {
-                refWriter.writeCatalog(dataset.stores());
+                mongo(database).refWriter().writeCatalog(dataset.stores());
                 for (CustomerDocument doc : dataset.documents()) {
-                    refWriter.writeDocuments(List.of(doc));
+                    mongo(database).refWriter().writeDocuments(List.of(doc));
                 }
             }
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
@@ -348,31 +401,31 @@ public class WriteOperations {
     // ---------- update / delete ----------
 
     private long updateByCity(String database, String city) {
-        return switch (database) {
+        return switch (CloudMongo.base(database)) {
             case "rel" -> jdbcTemplate.update("update customer set last_name = ? where address_city = ?",
                     NEW_LAST_NAME, city);
-            case "mongo", "mongo-schema" -> mongoDatabase.getCollection(MongoCustomerRepository.COLLECTION_NAME)
+            case "mongo", "mongo-schema" -> mongo(database).db().getCollection(MongoCustomerRepository.COLLECTION_NAME)
                     .updateMany(Filters.eq("address.city", city), Updates.set("lastName", NEW_LAST_NAME))
                     .getModifiedCount();
             // referenziert: stadt steht in ref_addresses -> erst adress ids holen (wie ein join), dann kunden ändern
-            case "mongo-ref" -> mongoDatabase.getCollection(MongoReferencedRepository.CUSTOMERS)
-                    .updateMany(Filters.in("addressId", addressIdsInCity(city)), Updates.set("lastName", NEW_LAST_NAME))
+            case "mongo-ref" -> mongo(database).db().getCollection(MongoReferencedRepository.CUSTOMERS)
+                    .updateMany(Filters.in("addressId", addressIdsInCity(database, city)), Updates.set("lastName", NEW_LAST_NAME))
                     .getModifiedCount();
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         };
     }
 
     private long updateAll(String database) {
-        return switch (database) {
+        return switch (CloudMongo.base(database)) {
             case "rel" -> jdbcTemplate.update("update customer set last_name = ?", NEW_LAST_NAME);
-            case "mongo", "mongo-schema" -> mongoRepository.updateLastNameAll(NEW_LAST_NAME);
-            case "mongo-ref" -> refRepository.updateLastNameAll(NEW_LAST_NAME);
+            case "mongo", "mongo-schema" -> mongo(database).repo().updateLastNameAll(NEW_LAST_NAME);
+            case "mongo-ref" -> mongo(database).refRepo().updateLastNameAll(NEW_LAST_NAME);
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         };
     }
 
     private long deleteByCity(String database, String city) {
-        return switch (database) {
+        return switch (CloudMongo.base(database)) {
             // ein statement: placements -> bestellungen, billings, kunden (fk prüfung am statement ende)
             case "rel" -> jdbcTemplate.update("""
                     with c as (select id from customer where address_city = ?),
@@ -382,16 +435,16 @@ public class WriteOperations {
                     delete from customer where id in (select id from c)
                     """, city);
             // ein dokument pro kunde, alles eingebettet
-            case "mongo", "mongo-schema" -> mongoRepository.deleteByCity(city);
+            case "mongo", "mongo-schema" -> mongo(database).repo().deleteByCity(city);
             // kunden + adressen + billings + placements + bestellungen (summe aller gelöschten dokumente)
-            case "mongo-ref" -> refRepository.deleteByCity(city);
+            case "mongo-ref" -> mongo(database).refRepo().deleteByCity(city);
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         };
     }
 
-    private List<Long> addressIdsInCity(String city) {
+    private List<Long> addressIdsInCity(String database, String city) {
         List<Long> ids = new ArrayList<>();
-        mongoDatabase.getCollection(MongoReferencedRepository.ADDRESSES)
+        mongo(database).db().getCollection(MongoReferencedRepository.ADDRESSES)
                 .find(Filters.eq("city", city))
                 .projection(Projections.include("_id"))
                 .forEach(d -> ids.add(((Number) d.get("_id")).longValue()));
@@ -412,7 +465,7 @@ public class WriteOperations {
      * - mongo-ref: summe über alle ref_* collections
      */
     Long storageBytes(String database) {
-        return switch (database) {
+        return switch (CloudMongo.base(database)) {
             case "rel" -> jdbcTemplate.queryForObject("""
                     select coalesce(sum(pg_total_relation_size(c.oid)), 0)
                     from pg_class c
@@ -421,15 +474,15 @@ public class WriteOperations {
                     """.formatted(String.join(", ",
                             RelationalTestDataWriter.TABLES.stream().map(t -> "'" + t + "'").toList())),
                     Long.class);
-            case "mongo", "mongo-schema" -> collectionStorage(MongoCustomerRepository.COLLECTION_NAME);
+            case "mongo", "mongo-schema" -> collectionStorage(mongo(database).db(), MongoCustomerRepository.COLLECTION_NAME);
             case "mongo-ref" -> MongoReferencedRepository.ALL_COLLECTIONS.stream()
-                    .mapToLong(this::collectionStorage).sum();
+                    .mapToLong(name -> collectionStorage(mongo(database).db(), name)).sum();
             default -> null;
         };
     }
 
-    private long collectionStorage(String name) {
-        Document stats = mongoDatabase.runCommand(new Document("collStats", name));
+    private static long collectionStorage(MongoDatabase db, String name) {
+        Document stats = db.runCommand(new Document("collStats", name));
         return number(stats, "size") + number(stats, "totalIndexSize");
     }
 
@@ -441,7 +494,7 @@ public class WriteOperations {
     // ---------- prüfen ----------
 
     private Map<String, Long> expectedAfterInsert(String database, BenchmarkDataset dataset) {
-        return switch (database) {
+        return switch (CloudMongo.base(database)) {
             case "rel" -> dataset.expectedRelationalRows();
             case "mongo", "mongo-schema" -> Map.of(MongoCustomerRepository.COLLECTION_NAME, (long) dataset.scale());
             case "mongo-ref" -> dataset.expectedReferencedCounts();
@@ -450,7 +503,7 @@ public class WriteOperations {
     }
 
     private Map<String, Long> expectedAfterDelete(String database, BenchmarkDataset dataset) {
-        return switch (database) {
+        return switch (CloudMongo.base(database)) {
             case "rel" -> dataset.expectedRelationalRowsAfterDelete();
             case "mongo", "mongo-schema" -> Map.of(MongoCustomerRepository.COLLECTION_NAME,
                     (long) dataset.scale() - dataset.filterCustomers().size());
@@ -460,22 +513,22 @@ public class WriteOperations {
     }
 
     private Map<String, Long> actualCounts(String database) {
-        return switch (database) {
+        return switch (CloudMongo.base(database)) {
             case "rel" -> relWriter.rowCounts();
-            case "mongo", "mongo-schema" -> Map.of(MongoCustomerRepository.COLLECTION_NAME, mongoWriter.count());
-            case "mongo-ref" -> refWriter.counts();
+            case "mongo", "mongo-schema" -> Map.of(MongoCustomerRepository.COLLECTION_NAME, mongo(database).writer().count());
+            case "mongo-ref" -> mongo(database).refWriter().counts();
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         };
     }
 
     /** kunden mit dem neuen nachnamen */
     private long countUpdated(String database) {
-        return switch (database) {
+        return switch (CloudMongo.base(database)) {
             case "rel" -> jdbcTemplate.queryForObject("select count(*) from customer where last_name = ?",
                     Long.class, NEW_LAST_NAME);
-            case "mongo", "mongo-schema" -> mongoDatabase.getCollection(MongoCustomerRepository.COLLECTION_NAME)
+            case "mongo", "mongo-schema" -> mongo(database).db().getCollection(MongoCustomerRepository.COLLECTION_NAME)
                     .countDocuments(Filters.eq("lastName", NEW_LAST_NAME));
-            case "mongo-ref" -> mongoDatabase.getCollection(MongoReferencedRepository.CUSTOMERS)
+            case "mongo-ref" -> mongo(database).db().getCollection(MongoReferencedRepository.CUSTOMERS)
                     .countDocuments(Filters.eq("lastName", NEW_LAST_NAME));
             default -> throw new IllegalArgumentException("unbekannte datenbank " + database);
         };
@@ -535,7 +588,42 @@ public class WriteOperations {
                         + "$jsonSchema validator (validationLevel strict, validationAction error)");
             }
         }
+        if (config.includesCloud()) {
+            MongoTarget c = mongo("mongo-cloud");
+            env.put("cloudMongoVersion", safe(() -> admin(c, "buildInfo").getString("version")));
+            env.put("cloudMongoTopology", safe(() -> {
+                Document hello = admin(c, "hello");
+                return hello.containsKey("setName") ? "replicaSet " + hello.getString("setName") : "standalone";
+            }));
+            env.put("cloudMongoWriteConcernClient", safe(() -> c.db().getWriteConcern().toString()));
+            env.put("cloudMongoWriteConcernServerDefault", safe(() -> {
+                try {
+                    Document res = admin(c, "getDefaultRWConcern");
+                    Object wc = res.get("defaultWriteConcern");
+                    return (wc instanceof Document d ? d.toJson() : String.valueOf(wc))
+                            + " (source=" + res.get("defaultWriteConcernSource") + ")";
+                } catch (Exception e) {
+                    // atlas free tier erlaubt das kommando nicht. replica set ab mongodb 5.0: implizit w:majority
+                    return "implizit w:majority (replica set, getDefaultRWConcern im free tier nicht erlaubt)";
+                }
+            }));
+            // netzwerk latenz app -> cloud: median von 10 pings (ein round trip ohne db arbeit)
+            env.put("cloudPingMedianMs", safe(() -> {
+                long[] us = new long[10];
+                for (int i = 0; i < us.length; i++) {
+                    long t = System.nanoTime();
+                    admin(c, "ping");
+                    us[i] = (System.nanoTime() - t) / 1_000;
+                }
+                java.util.Arrays.sort(us);
+                return String.format(java.util.Locale.ROOT, "%.1f", (us[4] + us[5]) / 2000.0);
+            }));
+        }
         return env;
+    }
+
+    private static Document admin(MongoTarget target, String command) {
+        return target.client().getDatabase("admin").runCommand(new Document(command, 1));
     }
 
     private Document admin(String command) {

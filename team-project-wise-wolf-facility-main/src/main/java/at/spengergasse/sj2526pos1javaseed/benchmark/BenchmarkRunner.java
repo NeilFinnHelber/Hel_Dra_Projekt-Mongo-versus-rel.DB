@@ -1,6 +1,7 @@
 package at.spengergasse.sj2526pos1javaseed.benchmark;
 
 import at.spengergasse.sj2526pos1javaseed.benchmark.jpa.JpaPersistenceRepository;
+import at.spengergasse.sj2526pos1javaseed.nosql.CloudMongo;
 import at.spengergasse.sj2526pos1javaseed.nosql.MongoCustomerRepository;
 import at.spengergasse.sj2526pos1javaseed.nosql.model.CustomerDocument;
 import at.spengergasse.sj2526pos1javaseed.nosql.ref.MongoReferencedRepository;
@@ -47,6 +48,10 @@ import java.util.regex.Pattern;
  *   damit wiederholte läufe nicht kollidieren)
  * - alle PersistenceRepository operationen nacheinander timen
  *
+ * cloud: database mongo-cloud / mongo-ref-cloud = gleicher lauf auf der cloud datenbank
+ * (CloudMongo, z.b. mongodb atlas). dort wird vorher alles gelöscht (free tier speicherlimit,
+ * die cloud db gehört nur dem benchmark)
+ *
  * hinweis: generierte docs nutzen eigene stadt "Benchmarkstadt",
  * damit findByCity + deleteByCity die seed daten nicht mitnehmen
  * (updateLastNameAll trifft trotzdem alles, ist so definiert)
@@ -71,6 +76,7 @@ public class BenchmarkRunner {
     private final MongoReferencedRepository refRepository;
     private final MongoDatabase mongoDatabase;
     private final JdbcTemplate jdbcTemplate;
+    private final CloudMongo cloud;
 
     // single thread: tests müssen hintereinander laufen (issue vorgabe)
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -81,12 +87,19 @@ public class BenchmarkRunner {
                            MongoCustomerRepository mongoRepository,
                            MongoReferencedRepository refRepository,
                            MongoDatabase mongoDatabase,
-                           JdbcTemplate jdbcTemplate) {
+                           JdbcTemplate jdbcTemplate,
+                           CloudMongo cloud) {
         this.jpaRepository = jpaRepository;
         this.mongoRepository = mongoRepository;
         this.refRepository = refRepository;
         this.mongoDatabase = mongoDatabase;
         this.jdbcTemplate = jdbcTemplate;
+        this.cloud = cloud;
+    }
+
+    /** lokale mongodb oder cloud (ziele *-cloud) */
+    private MongoDatabase db(String database) {
+        return CloudMongo.isCloud(database) ? cloud.database() : mongoDatabase;
     }
 
     /** startet lauf async, gibt result sofort zurück (status RUNNING) */
@@ -162,9 +175,14 @@ public class BenchmarkRunner {
 
     private void execute(BenchmarkResult result) {
         try {
+            if (CloudMongo.isCloud(result.getDatabase())) {
+                cloud.requireAvailable();
+            }
             PersistenceRepository repo = switch (result.getDatabase()) {
                 case "mongo" -> mongoRepository;
                 case "mongo-ref" -> refRepository;
+                case "mongo-cloud" -> cloud.customerRepository();
+                case "mongo-ref-cloud" -> cloud.referencedRepository();
                 default -> jpaRepository;
             };
 
@@ -188,6 +206,8 @@ public class BenchmarkRunner {
             timings.put("findByCityProjectionMs", time(() -> repo.findByCityProjection(BENCH_CITY, limit)));
             timings.put("findByCityProjectionSortedMs",
                     time(() -> repo.findByCityProjectionSorted(BENCH_CITY, true, limit)));
+            // aggregation wie im compare lauf (summe order totals pro stadt)
+            timings.put("aggregationMs", time(repo::sumOrderTotalsByCity));
             timings.put("updateLastNameByNicknameMs",
                     time(() -> repo.updateLastNameByNickname(firstNickname, "Benchmark")));
             timings.put("updateLastNameAllMs", time(() -> repo.updateLastNameAll("BenchmarkAll")));
@@ -214,12 +234,13 @@ public class BenchmarkRunner {
             return "rel";
         }
         String d = database.toLowerCase();
+        String cloudSuffix = d.contains("cloud") ? "-cloud" : "";
         // referenz-variante: mongo-normalisiert, z.b. "mongo-ref", "ref", "referencing"
         if (d.contains("ref") || d.contains("referen")) {
-            return "mongo-ref";
+            return "mongo-ref" + cloudSuffix;
         }
         if (d.contains("mongo")) {
-            return "mongo";
+            return "mongo" + cloudSuffix;
         }
         return "rel";
     }
@@ -360,6 +381,15 @@ public class BenchmarkRunner {
      * seed daten bleiben unangetastet
      */
     private void resetBenchmarkData(String database) {
+        if (CloudMongo.isCloud(database)) {
+            // cloud db gehört nur dem benchmark: alles weg (auch das andere modell), wegen speicherlimit
+            MongoDatabase c = db(database);
+            c.getCollection(MongoCustomerRepository.COLLECTION_NAME).drop();
+            for (String name : MongoReferencedRepository.ALL_COLLECTIONS) {
+                c.getCollection(name).drop();
+            }
+            return;
+        }
         if ("mongo-ref".equals(database)) {
             // referenz modell: erst ids sammeln, dann kinder vor parents loeschen.
             // id scheme: addressId == customerId, orderId = customer id (1:1 pro doc)
@@ -427,23 +457,25 @@ public class BenchmarkRunner {
     // ---------- index varianten ----------
 
     private void applyIndex(String database, boolean withIndex) {
-        if ("mongo-ref".equals(database)) {
+        String base = CloudMongo.base(database);
+        MongoDatabase mdb = db(database);
+        if ("mongo-ref".equals(base)) {
             // index auf den feldern die in den finds/updates gebraucht werden:
             // addresses.city (lookup filter), customers.nickname (sort+update),
             // customers.addressId + placements/billings.customerId (joins)
-            applyRefIndex(withIndex, MongoReferencedRepository.ADDRESSES,
+            applyRefIndex(mdb, withIndex, MongoReferencedRepository.ADDRESSES,
                     Indexes.ascending("city"), "ref_addr_city_idx");
-            applyRefIndex(withIndex, MongoReferencedRepository.CUSTOMERS,
+            applyRefIndex(mdb, withIndex, MongoReferencedRepository.CUSTOMERS,
                     Indexes.ascending("nickname"), "ref_cust_nick_idx");
-            applyRefIndex(withIndex, MongoReferencedRepository.CUSTOMERS,
+            applyRefIndex(mdb, withIndex, MongoReferencedRepository.CUSTOMERS,
                     Indexes.ascending("addressId"), "ref_cust_addr_idx");
-            applyRefIndex(withIndex, MongoReferencedRepository.PLACEMENTS,
+            applyRefIndex(mdb, withIndex, MongoReferencedRepository.PLACEMENTS,
                     Indexes.ascending("customerId"), "ref_place_cust_idx");
-            applyRefIndex(withIndex, MongoReferencedRepository.BILLINGS,
+            applyRefIndex(mdb, withIndex, MongoReferencedRepository.BILLINGS,
                     Indexes.ascending("customerId"), "ref_bill_cust_idx");
-        } else if ("mongo".equals(database)) {
+        } else if ("mongo".equals(base)) {
             MongoCollection<Document> collection =
-                    mongoDatabase.getCollection(MongoCustomerRepository.COLLECTION_NAME);
+                    mdb.getCollection(MongoCustomerRepository.COLLECTION_NAME);
             if (withIndex) {
                 collection.createIndex(Indexes.ascending("address.city"),
                         new IndexOptions().name("bench_city_idx"));
@@ -486,8 +518,8 @@ public class BenchmarkRunner {
 
     // ---------- id basis ----------
 
-    private void applyRefIndex(boolean withIndex, String collectionName, Bson indexKeys, String name) {
-        MongoCollection<Document> collection = mongoDatabase.getCollection(collectionName);
+    private void applyRefIndex(MongoDatabase mdb, boolean withIndex, String collectionName, Bson indexKeys, String name) {
+        MongoCollection<Document> collection = mdb.getCollection(collectionName);
         if (withIndex) {
             collection.createIndex(indexKeys, new IndexOptions().name(name));
         } else {
@@ -497,9 +529,10 @@ public class BenchmarkRunner {
 
     /** höchste vorhandene id, damit neue docs nicht mit bestehenden kollidieren */
     private long idBase(String database) {
-        if ("mongo-ref".equals(database)) {
+        String base = CloudMongo.base(database);
+        if ("mongo-ref".equals(base)) {
             MongoCollection<Document> collection =
-                    mongoDatabase.getCollection(MongoReferencedRepository.CUSTOMERS);
+                    db(database).getCollection(MongoReferencedRepository.CUSTOMERS);
             Document last = collection.find()
                     .sort(Sorts.descending("_id"))
                     .limit(1)
@@ -507,9 +540,9 @@ public class BenchmarkRunner {
             Object id = last != null ? last.get("_id") : null;
             return id instanceof Number n ? n.longValue() : 0L;
         }
-        if ("mongo".equals(database)) {
+        if ("mongo".equals(base)) {
             MongoCollection<Document> collection =
-                    mongoDatabase.getCollection(MongoCustomerRepository.COLLECTION_NAME);
+                    db(database).getCollection(MongoCustomerRepository.COLLECTION_NAME);
             Document last = collection.find()
                     .sort(Sorts.descending("_id"))
                     .limit(1)

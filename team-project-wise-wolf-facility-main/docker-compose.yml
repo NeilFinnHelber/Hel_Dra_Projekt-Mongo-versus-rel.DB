@@ -40,6 +40,11 @@ services:
       - ./benchmark-results:/app/benchmark-results
     ports:
       - "8080:8080"
+    # cloud mongodb fuer die benchmarks: MONGODB_URI aus der lokalen, ignorierten datei
+    # (nicht im repo, siehe docs/cloud.md). fehlt die datei, gibt es einfach keine cloud ziele
+    env_file:
+      - path: atlas-credentials.env
+        required: false
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/pg2526_4dhif?reWriteBatchedInserts=true
       SPRING_DATASOURCE_USERNAME: owner
