@@ -17,3 +17,13 @@ set MODE=crud&& set VUS=10&& set DURATION=30s&& k6 run k6\benchmark.js  \
 Zusatzideen  \
 1. MongoDB Sync Driver und ObjectMapper für Datum
 2. Zeit beeinflussung bei InsertOne vs InsertMany
+
+
+zweier gruppen, relationales programmier projekt.  \
+4 tabellen (lookup und kreuztabellen) 
+
+no sql api persistierend auf mongo im bestenfall, da soll ein dokument rauskommen, 3 verschiedene skalierungen und laufzeiten miteinander vergleichen
+
+kleine datenbank, mittlere und große datenbank vergleichen 
+
+*ziel ist zu verstehen welche technology aus performance gründen sehr intelligent wäre*
