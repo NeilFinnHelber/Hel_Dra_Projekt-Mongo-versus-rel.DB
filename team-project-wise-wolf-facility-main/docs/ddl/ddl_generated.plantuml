@@ -1,0 +1,113 @@
+@startuml
+
+!theme plain
+top to bottom direction
+skinparam linetype ortho
+
+class billing_information {
+   cvv: integer
+   expiration_date: date
+   customer_id: bigint
+   card_number: varchar(16)
+   billing_information_id: bigint
+}
+class customer {
+   address_city: varchar(255)
+   address_country: varchar(255)
+   address_street: varchar(255)
+   address_zip_code: varchar(255)
+   email: varchar(255)
+   first_name: varchar(255)
+   last_name: varchar(255)
+   nickname: varchar(255)
+   permission: varchar(255)
+   id: bigint
+}
+class film {
+   length: real
+   release_year: integer
+   title: varchar(255)
+   poster: bytea
+   id: bigint
+}
+class film_genres {
+   film_id: bigint
+   genres: varchar(255)
+}
+class film_languages {
+   film_id: bigint
+   languages: varchar(255)
+}
+class flyway_schema_history {
+   version: varchar(50)
+   description: varchar(200)
+   type: varchar(20)
+   script: varchar(1000)
+   checksum: integer
+   installed_by: varchar(100)
+   installed_on: timestamp
+   execution_time: integer
+   success: boolean
+   installed_rank: integer
+}
+class order_placement {
+   actual_return_date: date
+   order_date: date
+   order_return_date: date
+   customer_id: bigint
+   order_id: bigint
+   id: bigint
+}
+class orders {
+   total_amount: numeric(10,2)
+   order_date: timestamp(6)
+   store_id: bigint
+   id: bigint
+}
+class phone_numbers {
+   telephone_prefix: integer
+   country: varchar(255)
+   phone_number: varchar(255)
+   id: bigint
+}
+class series {
+   episodes: integer
+   length: real
+   release_year: integer
+   title: varchar(255)
+   id: bigint
+}
+class series_genres {
+   series_id: bigint
+   genres: varchar(255)
+}
+class series_languages {
+   series_id: bigint
+   languages: varchar(255)
+}
+class store {
+   phone_number: varchar(255)
+   id: bigint
+}
+class store_films {
+   film_id: bigint
+   store_id: bigint
+}
+class store_series {
+   series_id: bigint
+   store_id: bigint
+}
+
+billing_information    -[#595959,plain]-^  customer              : "customer_id:id"
+film_genres            -[#595959,plain]-^  film                  : "film_id:id"
+film_languages         -[#595959,plain]-^  film                  : "film_id:id"
+order_placement        -[#595959,plain]-^  customer              : "customer_id:id"
+order_placement        -[#595959,plain]-^  orders                : "order_id:id"
+orders                 -[#595959,plain]-^  store                 : "store_id:id"
+series_genres          -[#595959,plain]-^  series                : "series_id:id"
+series_languages       -[#595959,plain]-^  series                : "series_id:id"
+store_films            -[#595959,plain]-^  film                  : "film_id:id"
+store_films            -[#595959,plain]-^  store                 : "store_id:id"
+store_series           -[#595959,plain]-^  series                : "series_id:id"
+store_series           -[#595959,plain]-^  store                 : "store_id:id"
+@enduml
