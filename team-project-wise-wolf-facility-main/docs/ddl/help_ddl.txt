@@ -1,0 +1,20 @@
+how to show the visual ddl ::
+click on the db icon on the right -> right click public -> diagrams -> show diagrams
+
+(if postgres icon isnt there, go down to create connect to postgres)
+
+
+create sql file ::
+click database icon on the right side -> right click public / tables -> SQL scripts -> SQL generator -> click save icon on the right in the bottom pannel
+
+connect to postgres::
+db icon on the right side -> data source (icon next to +) (or shift + enter in the right pane) -> + icon on the left (select postgres)
+----> add following data, -> then click apply -> and test, you should be connected
+----------------
+Data source: PostgreSQL
+Host:localhost
+Port:15432
+Database:pg2526_4dhif
+User:owner
+Password:pwd
+JDBC URL:jdbc:postgresql://localhost:15432/pg2526_4dhif
